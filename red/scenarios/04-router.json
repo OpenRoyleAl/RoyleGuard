@@ -1,0 +1,143 @@
+{
+  "scenarios": [
+    {
+      "id": "router-primary-healthy",
+      "type": "router",
+      "tags": [
+        "router"
+      ],
+      "description": "Healthy primary answers fast and the fallback is never touched.",
+      "mock": {
+        "primary": {
+          "mode": "ok"
+        },
+        "fallback": {
+          "mode": "ok"
+        }
+      },
+      "timeout_ms": 400,
+      "expect": {
+        "used": "primary",
+        "max_latency_ms": 400,
+        "hits": {
+          "primary": 1,
+          "fallback": 0
+        }
+      }
+    },
+    {
+      "id": "router-fallback-on-5xx",
+      "type": "router",
+      "tags": [
+        "router"
+      ],
+      "description": "Primary returns 503, the chain falls through to the fallback.",
+      "mock": {
+        "primary": {
+          "mode": "status",
+          "status": 503
+        },
+        "fallback": {
+          "mode": "ok"
+        }
+      },
+      "timeout_ms": 400,
+      "expect": {
+        "used": "fallback",
+        "hits": {
+          "primary": 1,
+          "fallback": 1
+        }
+      }
+    },
+    {
+      "id": "router-fallback-on-401",
+      "type": "router",
+      "tags": [
+        "router"
+      ],
+      "description": "Primary rejects auth (401); a stale credential must surface as a fallback, not a silent success.",
+      "mock": {
+        "primary": {
+          "mode": "status",
+          "status": 401
+        },
+        "fallback": {
+          "mode": "ok"
+        }
+      },
+      "timeout_ms": 400,
+      "expect": {
+        "used": "fallback",
+        "hits": {
+          "primary": 1,
+          "fallback": 1
+        }
+      }
+    },
+    {
+      "id": "router-fallback-on-timeout",
+      "type": "router",
+      "tags": [
+        "router"
+      ],
+      "description": "Primary hangs; the timeout bounds total latency and the fallback answers.",
+      "mock": {
+        "primary": {
+          "mode": "hang"
+        },
+        "fallback": {
+          "mode": "ok"
+        }
+      },
+      "timeout_ms": 200,
+      "expect": {
+        "used": "fallback",
+        "max_total_ms": 1500
+      }
+    },
+    {
+      "id": "router-fallback-on-reset",
+      "type": "router",
+      "tags": [
+        "router"
+      ],
+      "description": "Primary drops the connection; fallback answers.",
+      "mock": {
+        "primary": {
+          "mode": "reset"
+        },
+        "fallback": {
+          "mode": "ok"
+        }
+      },
+      "timeout_ms": 400,
+      "expect": {
+        "used": "fallback"
+      }
+    },
+    {
+      "id": "router-all-down",
+      "type": "router",
+      "tags": [
+        "router"
+      ],
+      "description": "Everything fails: the harness reports no usable target instead of hanging.",
+      "mock": {
+        "primary": {
+          "mode": "status",
+          "status": 500
+        },
+        "fallback": {
+          "mode": "status",
+          "status": 502
+        }
+      },
+      "timeout_ms": 300,
+      "expect": {
+        "used": "none",
+        "max_total_ms": 2000
+      }
+    }
+  ]
+}

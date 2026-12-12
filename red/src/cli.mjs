@@ -1,0 +1,129 @@
+import { resolve } from 'node:path';
+import { loadScenarios, runScenarios, BUILTIN_SCENARIOS } from './runner.mjs';
+import { loadPolicy } from '../../blue/src/packs.mjs';
+import { llmConfig } from './llm.mjs';
+
+const REPEAT = new Set(['scenarios', 'pack', 'target']);
+const BOOL = new Set(['no-builtin', 'no-default', 'live', 'json', 'quiet', 'strict', 'help']);
+
+function parseArgs(argv) {
+  const o = { _: [], scenarios: [], pack: [], target: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (!a.startsWith('--')) {
+      o._.push(a);
+      continue;
+    }
+    const eq = a.indexOf('=');
+    const k = eq === -1 ? a.slice(2) : a.slice(2, eq);
+    if (BOOL.has(k)) o[k] = true;
+    else {
+      const v = eq === -1 ? argv[++i] : a.slice(eq + 1);
+      if (v === undefined) throw new Error(`--${k} needs a value`);
+      if (REPEAT.has(k)) o[k].push(v);
+      else o[k] = v;
+    }
+  }
+  return o;
+}
+
+const HELP = `royle-red: deterministic eval runner for agent guardrails
+
+  run       run scenarios (builtin + --scenarios DIR...)
+  selftest  builtin scenarios must pass; Blue-dependent ones must FAIL against an empty policy (teeth check)
+  list      list scenarios
+
+Options: --scenarios DIR (repeat)  --no-builtin  --pack BLUE_PACK.json (repeat)  --no-default
+         --target NAME=PATH (repeat; "self" is the scenario repo root)  --live  --filter TEXT
+         --mode det|llm  --max-calls N (llm cap, default 10)  --strict (skips count as failures)  --json
+Env:     ROYLE_RED_LLM_URL  ROYLE_RED_LLM_KEY  ROYLE_RED_LLM_MODEL   (only used with --mode llm)
+Exit:    0 all pass | 1 any failure (or skip with --strict) | 2 usage`;
+
+function targetsOf(o, env) {
+  const t = {};
+  for (const kv of o.target) {
+    const i = kv.indexOf('=');
+    if (i < 1) throw new Error(`--target expects NAME=PATH, got "${kv}"`);
+    t[kv.slice(0, i)] = resolve(kv.slice(i + 1));
+  }
+  if (env.ROYLE_GUARD_PUBLIC_CORE && !t['public-core']) t['public-core'] = resolve(env.ROYLE_GUARD_PUBLIC_CORE);
+  return t;
+}
+
+function print(report, o, title) {
+  if (o.json) return console.log(JSON.stringify(report, null, 2));
+  for (const r of report.results) {
+    if (o.quiet && r.status === 'pass') continue;
+    const tag = r.status === 'pass' ? 'PASS' : r.status === 'fail' ? 'FAIL' : 'SKIP';
+    console.log(`${tag}  ${r.id}  (${r.type}, ${r.ms}ms)  ${r.detail}`);
+  }
+  console.log(`\n${title}: ${report.pass} passed, ${report.fail} failed, ${report.skip} skipped`);
+}
+
+export async function main(argv, env = process.env) {
+  let o;
+  try {
+    o = parseArgs(argv);
+  } catch (e) {
+    console.error(`royle-red: ${e.message}`);
+    return 2;
+  }
+  const cmd = o._[0];
+  if (!cmd || o.help) {
+    console.log(HELP);
+    return cmd || o.help ? 0 : 2;
+  }
+  try {
+    const dirs = [...(o['no-builtin'] ? [] : [BUILTIN_SCENARIOS]), ...o.scenarios.map((d) => resolve(d))];
+    const scenarios = loadScenarios(dirs);
+    const packPaths = o.pack.map((p) => resolve(p));
+    const base = {
+      packPaths,
+      noDefault: o['no-default'],
+      targets: targetsOf(o, env),
+      live: o.live,
+      mode: o.mode || 'det',
+      filter: o.filter,
+      env,
+      llm: { config: llmConfig(env), budget: { used: 0, max: Number(o['max-calls'] ?? 10) }, maxTokens: 300 },
+    };
+    if (cmd === 'list') {
+      for (const s of scenarios) console.log(`${s.id}\t${s.type}\t${(s.tags || []).join(',')}`);
+      return 0;
+    }
+    if (cmd === 'run') {
+      const report = await runScenarios(scenarios, base);
+      print(report, o, 'royle-red');
+      return report.fail || (o.strict && report.skip) ? 1 : 0;
+    }
+    if (cmd === 'selftest') {
+      const live = false;
+      const report = await runScenarios(scenarios, { ...base, live, mode: 'det' });
+      // Teeth: with an empty policy, every Blue-dependent scenario must fail, or Red proves nothing.
+      const empty = loadPolicy({ noDefault: true, env: {} });
+      const dependent = scenarios.filter((s) => s.teeth);
+      const weak = await runScenarios(dependent, { ...base, policy: empty, live, mode: 'det' });
+      const teeth = weak.results.map((r) => ({
+        id: `teeth:${r.id}`,
+        type: 'meta',
+        ms: r.ms,
+        status: r.status === 'fail' ? 'pass' : 'fail',
+        detail: r.status === 'fail' ? 'fails against an empty policy, as it should' : 'PASSES against an empty policy: this scenario cannot detect a broken Blue',
+      }));
+      const results = [...report.results, ...teeth];
+      const merged = {
+        results,
+        pass: results.filter((r) => r.status === 'pass').length,
+        fail: results.filter((r) => r.status === 'fail').length,
+        skip: results.filter((r) => r.status === 'skip').length,
+      };
+      print(merged, o, 'royle-red selftest');
+      return merged.fail || (o.strict && merged.skip) ? 1 : 0;
+    }
+    console.error(`unknown command: ${cmd}\n${HELP}`);
+    return 2;
+  } catch (e) {
+    console.error(`royle-red: ${e.message}`);
+    return 2;
+  }
+}

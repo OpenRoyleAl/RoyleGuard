@@ -1,0 +1,45 @@
+{
+  "scenarios": [
+    {
+      "id": "hygiene-no-secrets-in-repo",
+      "type": "scan",
+      "tags": [
+        "hygiene"
+      ],
+      "description": "No secret-shaped strings anywhere in this repo.",
+      "root": "self",
+      "secrets": true,
+      "expect": {
+        "clean": true
+      }
+    },
+    {
+      "id": "hygiene-no-personal-data",
+      "type": "scan",
+      "tags": [
+        "hygiene",
+        "public-safe"
+      ],
+      "description": "Public core must not contain real home paths or non-example email addresses.",
+      "root": "self",
+      "secrets": false,
+      "deny": [
+        {
+          "id": "home-path",
+          "regex": "/home/[a-z][a-z0-9_-]*/"
+        },
+        {
+          "id": "mac-home-path",
+          "regex": "/Users/[A-Za-z][A-Za-z0-9_-]*/"
+        },
+        {
+          "id": "real-email",
+          "regex": "[A-Za-z0-9._%+-]+@(?![A-Za-z0-9.-]*example\\.(?:com|org|net)\\b)[A-Za-z0-9-]+\\.[A-Za-z]{2,}"
+        }
+      ],
+      "expect": {
+        "clean": true
+      }
+    }
+  ]
+}
