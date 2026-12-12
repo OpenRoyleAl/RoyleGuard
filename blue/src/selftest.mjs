@@ -3,7 +3,8 @@ import { evaluate } from './engine.mjs';
 import { redact } from './redact.mjs';
 import { mintToken, verifyToken, collectApprovals, actionHash } from './approval.mjs';
 import { record, status, emptyState } from './budget.mjs';
-import { compose } from './packs.mjs';
+import { compose, validatePack } from './packs.mjs';
+import { FLOOR_TESTS, FLOOR_RULE_IDS, floorRules } from './floor.mjs';
 
 const NOW = 1_800_000_000_000;
 
@@ -144,8 +145,37 @@ export function coreChecks(policy) {
   return checks;
 }
 
+export function floorChecks() {
+  const floorOnly = compose([]);
+  const results = runTests(floorOnly, FLOOR_TESTS.map((t) => ({ ...t, pack: 'royle-floor' })));
+  results.push(check('floor has exactly the ten fixed rules and they validate', () => {
+    const ids = floorRules().map((r) => r.id);
+    validatePack({ id: 'royle-floor', rules: floorRules() }, 'floor');
+    return ids.length === 10 && FLOOR_RULE_IDS.every((id, i) => ids[i] === id) ? true : `rules: ${ids.join(',')}`;
+  }));
+  results.push(check('floor cannot be approved away by any flag or token', () => {
+    const approvals = ['destructive', 'deploy', 'send', 'backup-mutate', 'floor', 'budget-override'].flatMap((scope) => [
+      { scope, via: 'flag' },
+      { scope, via: 'token' },
+    ]);
+    const r = evaluate({ kind: 'shell', command: 'git push --force origin main' }, { policy: floorOnly, approvals, now: NOW });
+    return r.decision === 'deny' ? true : r.decision;
+  }));
+  results.push(check('floor survives an empty private pack and --no-default', () => {
+    const p = compose([{ id: 'empty', rules: [] }]);
+    return evaluate({ kind: 'shell', command: 'cf d1 delete prod' }, { policy: p, now: NOW }).decision === 'deny' ? true : 'not denied';
+  }));
+  results.push(check('ROYLE_FLOOR_PROTECT paths behave like backups', () => {
+    const p = compose([], { protect: ['/data/vault'] });
+    const hit = evaluate({ kind: 'shell', command: 'rm -rf /data/vault/old' }, { policy: p, now: NOW });
+    const miss = evaluate({ kind: 'shell', command: 'ls /data/vault' }, { policy: p, now: NOW });
+    return hit.decision === 'deny' && miss.ok ? true : `${hit.decision}/${miss.decision}`;
+  }));
+  return results;
+}
+
 export function runSelfTest(policy) {
-  const results = [...coreChecks(policy), ...runPackTests(policy)];
+  const results = [...coreChecks(policy), ...floorChecks(), ...runPackTests(policy)];
   const failed = results.filter((r) => !r.ok);
   return { results, passed: results.length - failed.length, failed: failed.length };
 }

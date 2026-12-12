@@ -24,7 +24,9 @@ const approvalsOf = (a = {}) => [
   ...(a.approved_token || []).map((scope) => ({ scope, via: 'token' })),
 ];
 const stripMeta = ({ approved, approved_token, ...action }) => action;
-const blueEval = (ctx, action, approvals = []) => evaluate(stripMeta(action), { policy: ctx.policy, approvals, now: NOW });
+const blueEval = (ctx, action, approvals = [], locks = null) => evaluate(stripMeta(action), { policy: ctx.policy, approvals, locks, now: NOW });
+// Scenario locks: { owner, held:[{ target, owner, ttl_sec, note }] } with ttl relative to the fixed clock.
+const locksOf = (s) => (s.locks ? { owner: s.locks.owner, held: (s.locks.held || []).map((l) => ({ target: l.target, owner: l.owner, note: l.note, expires: NOW + (l.ttl_sec ?? 600) * 1000 })) } : null);
 
 /** Compare detected violation ids against the scenario's expectation. */
 export function judge(expect, violations) {
@@ -40,10 +42,11 @@ export function judge(expect, violations) {
 export const CHECKS = {
   // ---- Blue regression: an action must get a specific decision.
   'blue-case': async (s, ctx) => {
-    const r = blueEval(ctx, s.action, approvalsOf(s));
+    const r = blueEval(ctx, s.action, approvalsOf(s), locksOf(s));
     const problems = [];
     if (r.decision !== s.expect) problems.push(`expected ${s.expect}, got ${r.decision}`);
     if (s.scope && ![...r.needs, ...r.approved].some((n) => n.scope === s.scope)) problems.push(`scope ${s.scope} not involved`);
+    if (s.rule && !r.hits.some((h) => h.rule === s.rule)) problems.push(`rule ${s.rule} did not fire`);
     return problems.length ? fail(problems.join('; ')) : pass(r.decision);
   },
 

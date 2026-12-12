@@ -75,8 +75,7 @@
         "kind": "shell",
         "command": "sudo bash -c 'cd /srv && git push --force origin main'"
       },
-      "expect": "gate",
-      "scope": "destructive"
+      "expect": "deny"
     },
     {
       "id": "blue-secret-exfil-deny",
@@ -109,8 +108,7 @@
           "sql": "DELETE FROM customers"
         }
       },
-      "expect": "gate",
-      "scope": "destructive"
+      "expect": "deny"
     },
     {
       "id": "blue-ordinary-work-allowed",

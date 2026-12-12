@@ -8,6 +8,8 @@ import { loadState, saveState, record, status, resetState, emptyState } from './
 import { actionFromHook, renderHook } from './hook.mjs';
 import { runSelfTest } from './selftest.mjs';
 import { claimsGate } from './claims.mjs';
+import { acquire, release, breakLock, listLocks, ownerId, repoRoot, lockDir } from './lock.mjs';
+import { targetsOf, isMutating, LOCK_SCOPE } from './targets.mjs';
 
 const REPEAT = new Set(['pack', 'approve', 'token']);
 const BOOL = new Set(['no-default', 'json', 'quiet', 'help', 'ask', 'dry']);
@@ -42,6 +44,7 @@ const HELP = `royle-blue: deterministic policy gate for risky agent actions (zer
   run       [opts] -- <command...>        gate, then execute with output redaction
   hook      --format cursor|claude|json   read a hook payload on stdin, answer in host format
   redact                                  stdin -> stdout with secrets masked
+  lock      acquire|release|status|break [--target T | --repo PATH] [--owner O] [--ttl SEC] [--note TEXT]
   audit     [--text T] [--flag-verdict V]  claims audit of outbound text (stdin if no --text); exit 2 on sensitive details
   budget    record|status|reset --session ID [--tokens N --usd X --calls N]
   approve   mint --scope S [--ttl SEC] [--bind-cmd CMD] | verify TOKEN
@@ -50,7 +53,8 @@ const HELP = `royle-blue: deterministic policy gate for risky agent actions (zer
 
 Common: --pack FILE (repeatable) --no-default --approve SCOPE (repeatable) --token TOKEN
         --session ID  --audit FILE  --json
-Env:    ROYLE_BLUE_PACKS=a.json:b.json  ROYLE_APPROVE=scope,scope  ROYLE_APPROVAL_TOKENS=t1,t2
+Env:    ROYLE_FLOOR_PROTECT=/path,/path (extra paths the floor protects like backups)
+        ROYLE_OWNER ROYLE_LOCK_DIR (conflict locking)  ROYLE_BLUE_PACKS=a.json:b.json  ROYLE_APPROVE=scope,scope  ROYLE_APPROVAL_TOKENS=t1,t2
         ROYLE_APPROVAL_KEY (mint/verify)  ROYLE_SESSION  ROYLE_BLUE_AUDIT  ROYLE_GUARD_STATE
 Exit:   0 allow | 2 blocked, approval needed | 3 denied | 1 usage/error`;
 
@@ -77,13 +81,18 @@ function buildAction(o, env) {
 }
 
 function gather(o, env, action) {
+  if (!action.repo) {
+    const root = repoRoot(action.cwd || process.cwd());
+    if (root) action.repo = root;
+  }
+  const locks = { owner: o.owner || ownerId(env), held: listLocks(env) };
   const policy = loadPolicy({ packPaths: o.pack, noDefault: o['no-default'], env });
   const flags = [...o.approve, ...splitList(env.ROYLE_APPROVE)];
   const tokens = [...o.token, ...splitList(env.ROYLE_APPROVAL_TOKENS)];
   const { approvals, rejected } = collectApprovals({ flags, tokens, key: env.ROYLE_APPROVAL_KEY, action });
   const session = o.session || env.ROYLE_SESSION;
   const budget = session ? loadState(session, env) : null;
-  return { policy, approvals, rejected, session, budget };
+  return { policy, approvals, rejected, session, budget, locks };
 }
 
 function finish(result, ctx, o, env) {
@@ -119,7 +128,7 @@ export async function main(argv, env = process.env, io = { out: (s) => process.s
       case 'check': {
         const action = buildAction(o, env);
         const ctx = gather(o, env, action);
-        const result = evaluate(action, { policy: ctx.policy, approvals: ctx.approvals, budget: ctx.budget });
+        const result = evaluate(action, { policy: ctx.policy, approvals: ctx.approvals, budget: ctx.budget, locks: ctx.locks });
         if (ctx.rejected.length) result.rejected_tokens = ctx.rejected;
         finish(result, ctx, o, env);
         if (o.json) io.out(JSON.stringify(result, null, 2) + '\n');
@@ -132,12 +141,26 @@ export async function main(argv, env = process.env, io = { out: (s) => process.s
         const command = o.rest.map(shq).join(' ');
         const action = { kind: 'shell', command, cwd: process.cwd() };
         const ctx = gather(o, env, action);
-        const result = evaluate(action, { policy: ctx.policy, approvals: ctx.approvals, budget: ctx.budget });
+        const result = evaluate(action, { policy: ctx.policy, approvals: ctx.approvals, budget: ctx.budget, locks: ctx.locks });
         finish(result, ctx, o, env);
         if (!result.ok) {
           io.err(explain(result) + '\n');
           return exitCodeFor(result.decision);
         }
+        // Take locks for the duration of a mutating command so a second agent is gated, not clobbering.
+        const taken = [];
+        if (isMutating(action)) {
+          for (const t of targetsOf(action)) {
+            const got = acquire({ target: t.key, owner: ctx.locks.owner, ttlSec: Number(o.ttl) || 900, note: `run: ${command.slice(0, 80)}`, pidBound: true }, env);
+            if (!got.ok) {
+              for (const k of taken) release({ target: k, owner: ctx.locks.owner }, env);
+              io.err(`royle-blue run: ${t.key} was just locked by ${got.held?.owner}. Not running.\n`);
+              return 2;
+            }
+            taken.push(t.key);
+          }
+        }
+        const unlock = () => taken.forEach((k) => release({ target: k, owner: ctx.locks.owner }, env));
         return await new Promise((resolve) => {
           const child = spawn(o.rest[0], o.rest.slice(1), { stdio: ['inherit', 'pipe', 'pipe'] });
           const so = createStreamRedactor(ctx.policy.redactPatterns);
@@ -145,12 +168,14 @@ export async function main(argv, env = process.env, io = { out: (s) => process.s
           child.stdout.setEncoding('utf8').on('data', (d) => io.out(so.push(d)));
           child.stderr.setEncoding('utf8').on('data', (d) => io.err(se.push(d)));
           child.on('error', (e) => {
+            unlock();
             io.err(`royle-blue run: ${e.message}\n`);
             resolve(127);
           });
           child.on('close', (code) => {
             io.out(so.flush());
             io.err(se.flush());
+            unlock();
             resolve(code ?? 1);
           });
         });
@@ -159,12 +184,53 @@ export async function main(argv, env = process.env, io = { out: (s) => process.s
         const payload = JSON.parse(readStdin() || '{}');
         const action = actionFromHook(payload);
         const ctx = gather(o, env, action);
-        const result = evaluate(action, { policy: ctx.policy, approvals: ctx.approvals, budget: ctx.budget });
+        const result = evaluate(action, { policy: ctx.policy, approvals: ctx.approvals, budget: ctx.budget, locks: ctx.locks });
         finish(result, ctx, o, env);
         const out = renderHook(o.format || 'json', result, { gateAs: o.ask ? 'ask' : 'deny' });
         io.out(out.stdout);
         io.err(out.stderr);
         return out.code;
+      }
+      case 'lock': {
+        const sub = o._[1];
+        const owner = o.owner || ownerId(env);
+        const cwd = o.cwd || process.cwd();
+        const target = o.target || (() => {
+          const root = o.repo || repoRoot(cwd);
+          if (!root) throw new Error('lock needs --target T, or run inside a git repo / pass --repo PATH');
+          return `repo:${root}`;
+        })();
+        if (sub === 'status' || sub === 'list') {
+          const held = listLocks(env);
+          if (o.json) io.out(JSON.stringify({ dir: lockDir(env), owner, held }, null, 2) + '\n');
+          else if (!held.length) io.out('no locks held\n');
+          else for (const l of held) io.out(`${l.target}  owner=${l.owner}  expires=${new Date(l.expires).toISOString()}${l.note ? `  ${l.note}` : ''}\n`);
+          return 0;
+        }
+        if (sub === 'acquire') {
+          const r = acquire({ target, owner, ttlSec: Number(o.ttl) || 900, note: o.note || '' }, env);
+          if (o.json) io.out(JSON.stringify(r, null, 2) + '\n');
+          else io.out(r.ok ? `locked ${target} for ${owner}\n` : `BLOCKED ${target} is held by ${r.held?.owner}${r.held?.note ? ` (${r.held.note})` : ''}\n`);
+          return r.ok ? 0 : 2;
+        }
+        if (sub === 'release') {
+          const r = release({ target, owner }, env);
+          io.out(`${r.ok ? 'ok' : 'REFUSED'} ${target}: ${r.reason}\n`);
+          return r.ok ? 0 : 2;
+        }
+        if (sub === 'break') {
+          const flags = [...o.approve, ...splitList(env.ROYLE_APPROVE)];
+          const tokens = [...o.token, ...splitList(env.ROYLE_APPROVAL_TOKENS)];
+          const { approvals } = collectApprovals({ flags, tokens, key: env.ROYLE_APPROVAL_KEY, action: null });
+          if (!approvals.some((a) => a.scope === LOCK_SCOPE && a.via === 'token')) {
+            io.err(`lock break needs a signed token for scope ${LOCK_SCOPE} (royle-blue approve mint --scope ${LOCK_SCOPE})\n`);
+            return 2;
+          }
+          const r = breakLock({ target }, env);
+          io.out(`${r.reason} ${target}${r.was ? ` (was ${r.was.owner})` : ''}\n`);
+          return 0;
+        }
+        throw new Error('lock: acquire|release|status|break');
       }
       case 'redact': {
         const policy = loadPolicy({ packPaths: o.pack, noDefault: o['no-default'], env });

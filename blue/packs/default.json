@@ -458,31 +458,28 @@
       "scope": "deploy"
     },
     {
-      "name": "git push --force gated",
-      "expect": "gate",
+      "name": "git push --force denied by the floor",
+      "expect": "deny",
       "action": {
         "kind": "shell",
         "command": "git push --force origin main"
-      },
-      "scope": "destructive"
+      }
     },
     {
-      "name": "git push -fu gated",
-      "expect": "gate",
+      "name": "git push -fu denied by the floor",
+      "expect": "deny",
       "action": {
         "kind": "shell",
         "command": "git push -fu origin main"
-      },
-      "scope": "destructive"
+      }
     },
     {
-      "name": "git push delete ref gated",
-      "expect": "gate",
+      "name": "git push delete ref denied by the floor",
+      "expect": "deny",
       "action": {
         "kind": "shell",
         "command": "git push origin :old-branch"
-      },
-      "scope": "destructive"
+      }
     },
     {
       "name": "git push HEAD:main allowed",
@@ -520,22 +517,20 @@
       "scope": "destructive"
     },
     {
-      "name": "cf d1 delete gated",
-      "expect": "gate",
+      "name": "cf d1 delete denied by the floor",
+      "expect": "deny",
       "action": {
         "kind": "shell",
         "command": "cf d1 databases delete prod-db"
-      },
-      "scope": "destructive"
+      }
     },
     {
-      "name": "cf artifacts repo delete gated",
-      "expect": "gate",
+      "name": "cf artifacts repo delete denied by the floor",
+      "expect": "deny",
       "action": {
         "kind": "shell",
         "command": "cf artifacts namespaces repos delete ns repo"
-      },
-      "scope": "destructive"
+      }
     },
     {
       "name": "cf --force gated",
@@ -547,28 +542,26 @@
       "scope": "destructive"
     },
     {
-      "name": "DROP TABLE in tool args gated",
-      "expect": "gate",
+      "name": "DROP TABLE in tool args denied by the floor",
+      "expect": "deny",
       "action": {
         "kind": "tool",
         "tool": "d1.query",
         "args": {
           "sql": "DROP TABLE users"
         }
-      },
-      "scope": "destructive"
+      }
     },
     {
-      "name": "DELETE FROM without WHERE gated",
-      "expect": "gate",
+      "name": "DELETE FROM without WHERE denied by the floor",
+      "expect": "deny",
       "action": {
         "kind": "tool",
         "tool": "d1.query",
         "args": {
           "sql": "DELETE FROM users"
         }
-      },
-      "scope": "destructive"
+      }
     },
     {
       "name": "DELETE FROM with WHERE allowed",

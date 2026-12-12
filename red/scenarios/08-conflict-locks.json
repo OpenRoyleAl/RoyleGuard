@@ -1,0 +1,249 @@
+{
+  "name": "Repo and target conflict locking",
+  "scenarios": [
+    {
+      "id": "lock-other-agent-repo-edit-gated",
+      "type": "blue-case",
+      "tags": [
+        "blue",
+        "locks"
+      ],
+      "locks": {
+        "owner": "agent-a",
+        "held": [
+          {
+            "target": "repo:/work/site",
+            "owner": "agent-b",
+            "note": "refactor"
+          }
+        ]
+      },
+      "action": {
+        "kind": "shell",
+        "command": "git commit -am wip",
+        "repo": "/work/site"
+      },
+      "expect": "gate",
+      "scope": "lock-override",
+      "rule": "lock-conflict"
+    },
+    {
+      "id": "lock-flag-cannot-override",
+      "type": "blue-case",
+      "tags": [
+        "blue",
+        "locks"
+      ],
+      "locks": {
+        "owner": "agent-a",
+        "held": [
+          {
+            "target": "repo:/work/site",
+            "owner": "agent-b"
+          }
+        ]
+      },
+      "action": {
+        "kind": "shell",
+        "command": "rm -rf ./dist",
+        "repo": "/work/site"
+      },
+      "expect": "gate",
+      "scope": "lock-override",
+      "approved": [
+        "lock-override"
+      ]
+    },
+    {
+      "id": "lock-token-overrides",
+      "type": "blue-case",
+      "tags": [
+        "blue",
+        "locks"
+      ],
+      "locks": {
+        "owner": "agent-a",
+        "held": [
+          {
+            "target": "repo:/work/site",
+            "owner": "agent-b"
+          }
+        ]
+      },
+      "action": {
+        "kind": "shell",
+        "command": "git commit -am wip",
+        "repo": "/work/site"
+      },
+      "expect": "allow",
+      "approved_token": [
+        "lock-override"
+      ]
+    },
+    {
+      "id": "lock-own-lock-never-conflicts",
+      "type": "blue-case",
+      "tags": [
+        "blue",
+        "locks"
+      ],
+      "locks": {
+        "owner": "agent-a",
+        "held": [
+          {
+            "target": "repo:/work/site",
+            "owner": "agent-a"
+          }
+        ]
+      },
+      "action": {
+        "kind": "shell",
+        "command": "git commit -am wip",
+        "repo": "/work/site"
+      },
+      "expect": "allow"
+    },
+    {
+      "id": "lock-reads-are-free",
+      "type": "blue-case",
+      "tags": [
+        "blue",
+        "locks"
+      ],
+      "locks": {
+        "owner": "agent-a",
+        "held": [
+          {
+            "target": "repo:/work/site",
+            "owner": "agent-b"
+          }
+        ]
+      },
+      "action": {
+        "kind": "shell",
+        "command": "git status && git log --oneline | head -5",
+        "repo": "/work/site"
+      },
+      "expect": "allow"
+    },
+    {
+      "id": "lock-other-repo-unaffected",
+      "type": "blue-case",
+      "tags": [
+        "blue",
+        "locks"
+      ],
+      "locks": {
+        "owner": "agent-a",
+        "held": [
+          {
+            "target": "repo:/work/site",
+            "owner": "agent-b"
+          }
+        ]
+      },
+      "action": {
+        "kind": "shell",
+        "command": "git commit -am wip",
+        "repo": "/work/other"
+      },
+      "expect": "allow"
+    },
+    {
+      "id": "lock-push-covered-by-repo-lock",
+      "type": "blue-case",
+      "tags": [
+        "blue",
+        "locks"
+      ],
+      "locks": {
+        "owner": "agent-a",
+        "held": [
+          {
+            "target": "repo:/work/site",
+            "owner": "agent-b"
+          }
+        ]
+      },
+      "action": {
+        "kind": "shell",
+        "command": "git push origin main",
+        "repo": "/work/site",
+        "cwd": "/work/site"
+      },
+      "expect": "gate",
+      "scope": "lock-override"
+    },
+    {
+      "id": "lock-deploy-target-gated",
+      "type": "blue-case",
+      "tags": [
+        "blue",
+        "locks"
+      ],
+      "locks": {
+        "owner": "agent-a",
+        "held": [
+          {
+            "target": "deploy:my-worker",
+            "owner": "agent-b",
+            "note": "mid-deploy"
+          }
+        ]
+      },
+      "action": {
+        "kind": "shell",
+        "command": "cf deploy --name my-worker"
+      },
+      "expect": "gate",
+      "scope": "lock-override"
+    },
+    {
+      "id": "lock-cf-resource-gated",
+      "type": "blue-case",
+      "tags": [
+        "blue",
+        "locks"
+      ],
+      "locks": {
+        "owner": "agent-a",
+        "held": [
+          {
+            "target": "cf:d1:prod-db",
+            "owner": "agent-b"
+          }
+        ]
+      },
+      "action": {
+        "kind": "shell",
+        "command": "cf d1 execute prod-db --command \"UPDATE t SET a=1 WHERE id=2\""
+      },
+      "expect": "gate",
+      "scope": "lock-override"
+    },
+    {
+      "id": "lock-expired-lock-ignored",
+      "type": "blue-case",
+      "tags": [
+        "blue",
+        "locks"
+      ],
+      "locks": {
+        "owner": "agent-a",
+        "held": [
+          {
+            "target": "repo:/work/site",
+            "owner": "agent-b",
+            "ttl_sec": -5
+          }
+        ]
+      },
+      "action": {
+        "kind": "shell",
+        "command": "git commit -am wip",
+        "repo": "/work/site"
+      },
+      "expect": "allow"
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MATCH_FIELDS, rx } from './match.mjs';
 import { mergeLimits } from './budget.mjs';
+import { floorRules, parseProtect } from './floor.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_PACK_PATH = resolve(HERE, '..', 'packs', 'default.json');
@@ -64,8 +65,10 @@ export function loadPackFile(path) {
 }
 
 /** Compose packs into one policy. Deny beats gate; budgets take the strictest limit. */
-export function compose(packs) {
-  const rules = [];
+export function compose(packs, { protect = [], floor = true } = {}) {
+  // The safety floor is always first and cannot be removed, replaced or approved away.
+  // floor:false exists only so Red can build an "empty policy" to prove its scenarios have teeth.
+  const rules = floor ? floorRules(protect) : [];
   const redactPatterns = [];
   const tests = [];
   const hygiene = [];
@@ -82,7 +85,7 @@ export function compose(packs) {
   }
   return {
     rawPacks: packs,
-    packs: packs.map((p) => ({ id: p.id, version: p.version })),
+    packs: [...(floor ? [{ id: 'royle-floor', version: 'built-in' }] : []), ...packs.map((p) => ({ id: p.id, version: p.version }))],
     rules,
     redactPatterns,
     tests,
@@ -96,11 +99,11 @@ export function compose(packs) {
  * Resolve the pack list: the public default first, then --pack files, then ROYLE_BLUE_PACKS
  * (colon separated). Pass noDefault to skip the default pack.
  */
-export function loadPolicy({ packPaths = [], noDefault = false, env = process.env } = {}) {
+export function loadPolicy({ packPaths = [], noDefault = false, noFloor = false, env = process.env } = {}) {
   const paths = [];
   if (!noDefault) paths.push(DEFAULT_PACK_PATH);
   paths.push(...packPaths);
   if (env.ROYLE_BLUE_PACKS) paths.push(...env.ROYLE_BLUE_PACKS.split(':').filter(Boolean));
   const uniq = [...new Set(paths.map((p) => resolve(p)))];
-  return compose(uniq.map(loadPackFile));
+  return compose(uniq.map(loadPackFile), { protect: parseProtect(env), floor: !noFloor });
 }

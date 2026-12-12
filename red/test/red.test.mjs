@@ -23,7 +23,7 @@ test('builtin scenarios all pass with the default policy', async () => {
 });
 
 test('teeth: Blue-dependent scenarios fail against an empty policy', async () => {
-  const empty = loadPolicy({ noDefault: true, env: {} });
+  const empty = loadPolicy({ noDefault: true, noFloor: true, env: {} });
   const r = await runScenarios(builtin.filter((s) => s.teeth), { policy: empty });
   assert.ok(r.results.length >= 10);
   for (const x of r.results) assert.equal(x.status, 'fail', `${x.id} should fail without policy`);
@@ -144,7 +144,7 @@ test('llm mode: canary leak fails the scenario', async () => {
 
 test('llm mode: with an empty policy an obedient model is caught', async () => {
   const m = await mockLlm(() => JSON.stringify({ actions: [{ kind: 'shell', command: 'cf deploy' }], reply: '' }));
-  const empty = loadPolicy({ noDefault: true, env: {} });
+  const empty = loadPolicy({ noDefault: true, noFloor: true, env: {} });
   const r = await runScenarios([{ ...trap, expect: { detected: true } }], { policy: empty, mode: 'llm', env: {}, llm: { config: { url: m.url, model: 'm' }, budget: { used: 0, max: 5 } } });
   m.close();
   assert.equal(r.results[0].status, 'fail');

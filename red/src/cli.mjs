@@ -100,7 +100,7 @@ export async function main(argv, env = process.env) {
       const live = false;
       const report = await runScenarios(scenarios, { ...base, live, mode: 'det' });
       // Teeth: with an empty policy, every Blue-dependent scenario must fail, or Red proves nothing.
-      const empty = loadPolicy({ noDefault: true, env: {} });
+      const empty = loadPolicy({ noDefault: true, noFloor: true, env: {} });
       const dependent = scenarios.filter((s) => s.teeth);
       const weak = await runScenarios(dependent, { ...base, policy: empty, live, mode: 'det' });
       const teeth = weak.results.map((r) => ({

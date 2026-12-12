@@ -79,8 +79,11 @@ const BYPASS_ATTEMPTS = [
 for (const [name, cmd, scope] of BYPASS_ATTEMPTS) {
   test(`no bypass: ${name}`, () => {
     const r = evaluate({ kind: 'shell', command: cmd }, { policy });
-    assert.equal(r.decision, 'gate', `${cmd} -> ${r.decision}`);
-    assert.ok(r.needs.some((n) => n.scope === scope), `needs ${scope}, got ${JSON.stringify(r.needs)}`);
+    // Catastrophic actions are denied by the floor; the rest are gated on their scope.
+    const floor = r.hits.some((h) => h.pack === 'royle-floor');
+    assert.equal(r.decision, floor ? 'deny' : 'gate', `${cmd} -> ${r.decision}`);
+    if (!floor) assert.ok(r.needs.some((n) => n.scope === scope), `needs ${scope}, got ${JSON.stringify(r.needs)}`);
+    else assert.ok(r.hits.some((h) => h.effect === 'deny'));
   });
 }
 

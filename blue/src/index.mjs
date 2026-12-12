@@ -7,3 +7,6 @@ export { actionFromHook, renderHook } from './hook.mjs';
 export { runSelfTest, runPackTests } from './selftest.mjs';
 export { commandVariants } from './match.mjs';
 export { auditText, claimsGate, claimsAvailable } from './claims.mjs';
+export { FLOOR_RULE_IDS, FLOOR_TESTS, floorRules, parseProtect } from './floor.mjs';
+export { isMutating, targetsOf, lockConflicts, LOCK_SCOPE } from './targets.mjs';
+export { acquire, release, breakLock, listLocks, lockDir, ownerId, repoRoot } from './lock.mjs';

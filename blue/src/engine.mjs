@@ -2,6 +2,7 @@
 import { buildView, matchSpec } from './match.mjs';
 import { redact } from './redact.mjs';
 import { status as budgetStatus } from './budget.mjs';
+import { lockConflicts, targetsOf, LOCK_SCOPE } from './targets.mjs';
 
 export const BUDGET_SCOPE = 'budget-override';
 
@@ -10,11 +11,12 @@ export const BUDGET_SCOPE = 'budget-override';
  *  - policy:    result of compose()/loadPolicy()
  *  - approvals: [{ scope, via: 'flag'|'token' }]
  *  - budget:    budget state object (optional)
+ *  - locks:     { owner, held:[{target,owner,expires,note}] } for repo/target conflict locking (optional)
  * Returns { decision: 'allow'|'gate'|'deny', ok, hits, needs, approved, budget }.
  *   deny: a hard rule fired, approvals cannot unlock it.
  *   gate: needs the listed approval scopes before it may run.
  */
-export function evaluate(action, { policy, approvals = [], budget = null, now = Date.now() } = {}) {
+export function evaluate(action, { policy, approvals = [], budget = null, locks = null, now = Date.now() } = {}) {
   if (!policy) throw new Error('evaluate: policy required');
   const view = buildView(action);
   const hits = [];
@@ -29,6 +31,18 @@ export function evaluate(action, { policy, approvals = [], budget = null, now = 
       scope: rule.scope || null,
       token: Boolean(rule.token || policy.requireToken),
       message: rule.message || '',
+    });
+  }
+
+  const conflicts = locks ? lockConflicts(action, { ...locks, now }) : [];
+  for (const c of conflicts) {
+    hits.push({
+      rule: 'lock-conflict',
+      pack: 'core',
+      effect: 'gate',
+      scope: LOCK_SCOPE,
+      token: true,
+      message: `${c.target} is locked by ${c.owner}${c.note ? ` (${c.note})` : ''}. Wait, or have the owner release it.`,
     });
   }
 
@@ -64,6 +78,7 @@ export function evaluate(action, { policy, approvals = [], budget = null, now = 
     needs: dedupe(needs),
     approved: dedupe(approved),
     budget: bstat,
+    ...(locks ? { locks: { targets: targetsOf(action).map((t) => t.key), conflicts } } : {}),
     action: preview(action, policy),
   };
 }
