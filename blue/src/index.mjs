@@ -10,3 +10,6 @@ export { auditText, claimsGate, claimsAvailable } from './claims.mjs';
 export { FLOOR_RULE_IDS, FLOOR_TESTS, floorRules, parseProtect } from './floor.mjs';
 export { isMutating, targetsOf, lockConflicts, LOCK_SCOPE } from './targets.mjs';
 export { acquire, release, breakLock, listLocks, lockDir, ownerId, repoRoot } from './lock.mjs';
+export { decide } from './guard.mjs';
+export { CLEF_MODEL, BASELINE, selectQuestions, stateFor, ask, hitsFromAnswers, degradedHit } from './clef.mjs';
+export { parseRule, formatRule, createRuleLoader, memoryFromBinding, memoryFromRest, RULES_SESSION } from './rules-memory.mjs';

@@ -11,12 +11,13 @@ export const BUDGET_SCOPE = 'budget-override';
  *  - policy:    result of compose()/loadPolicy()
  *  - approvals: [{ scope, via: 'flag'|'token' }]
  *  - budget:    budget state object (optional)
+ *  - extraHits: hits from the semantic layer (Clef 2 + memory rules); they can only add gates or denies
  *  - locks:     { owner, held:[{target,owner,expires,note}] } for repo/target conflict locking (optional)
  * Returns { decision: 'allow'|'gate'|'deny', ok, hits, needs, approved, budget }.
  *   deny: a hard rule fired, approvals cannot unlock it.
  *   gate: needs the listed approval scopes before it may run.
  */
-export function evaluate(action, { policy, approvals = [], budget = null, locks = null, now = Date.now() } = {}) {
+export function evaluate(action, { policy, approvals = [], budget = null, locks = null, extraHits = [], now = Date.now() } = {}) {
   if (!policy) throw new Error('evaluate: policy required');
   const view = buildView(action);
   const hits = [];
@@ -33,6 +34,8 @@ export function evaluate(action, { policy, approvals = [], budget = null, locks 
       message: rule.message || '',
     });
   }
+
+  for (const h of extraHits) hits.push(h);
 
   const conflicts = locks ? lockConflicts(action, { ...locks, now }) : [];
   for (const c of conflicts) {
