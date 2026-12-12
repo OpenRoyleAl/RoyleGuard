@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
-import { readFileSync, appendFileSync } from 'node:fs';
+import { readFileSync, appendFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
 import { evaluate, explain, exitCodeFor } from './engine.mjs';
 import { loadPolicy, loadPackFile, validatePack } from './packs.mjs';
 import { redact, createStreamRedactor } from './redact.mjs';
@@ -10,12 +12,15 @@ import { runSelfTest } from './selftest.mjs';
 import { claimsGate } from './claims.mjs';
 import { acquire, release, breakLock, listLocks, ownerId, repoRoot, lockDir } from './lock.mjs';
 import { targetsOf, isMutating, LOCK_SCOPE } from './targets.mjs';
+import { decide } from './guard.mjs';
+import { createRuleLoader, memoryFromRest, formatRule, parseRule, validProfile } from './rules-memory.mjs';
+import { restRunner } from '../../red/src/clef-runner.mjs';
 
-const REPEAT = new Set(['pack', 'approve', 'token']);
-const BOOL = new Set(['no-default', 'json', 'quiet', 'help', 'ask', 'dry']);
+const REPEAT = new Set(['pack', 'approve', 'token', 'profile']);
+const BOOL = new Set(['no-default', 'json', 'quiet', 'help', 'ask', 'dry', 'token-only']);
 
 export function parseArgs(argv) {
-  const o = { _: [], pack: [], approve: [], token: [] };
+  const o = { _: [], pack: [], approve: [], token: [], profile: [] };
   let i = 0;
   for (; i < argv.length; i++) {
     const a = argv[i];
@@ -44,6 +49,9 @@ const HELP = `royle-blue: deterministic policy gate for risky agent actions (zer
   run       [opts] -- <command...>        gate, then execute with output redaction
   hook      --format cursor|claude|json   read a hook payload on stdin, answer in host format
   redact                                  stdin -> stdout with secrets masked
+  decide    (same inputs as check) floor + packs, then Clef 2 with rules from Agent Memory
+            [--profile P ...] [--task T] [--origin O] [--timeout MS]
+  rules     list|add|import [--profile P] [--id ID --ask Q --scope S --effect gate|deny --threshold N --token] [--file F]
   lock      acquire|release|status|break [--target T | --repo PATH] [--owner O] [--ttl SEC] [--note TEXT]
   audit     [--text T] [--flag-verdict V]  claims audit of outbound text (stdin if no --text); exit 2 on sensitive details
   budget    record|status|reset --session ID [--tokens N --usd X --calls N]
@@ -53,10 +61,61 @@ const HELP = `royle-blue: deterministic policy gate for risky agent actions (zer
 
 Common: --pack FILE (repeatable) --no-default --approve SCOPE (repeatable) --token TOKEN
         --session ID  --audit FILE  --json
+Semantic: CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN (or ROYLE_CF_*), ROYLE_MEMORY_NAMESPACE (default royle-guard), ROYLE_PROFILES=a,b
 Env:    ROYLE_FLOOR_PROTECT=/path,/path (extra paths the floor protects like backups)
         ROYLE_OWNER ROYLE_LOCK_DIR (conflict locking)  ROYLE_BLUE_PACKS=a.json:b.json  ROYLE_APPROVE=scope,scope  ROYLE_APPROVAL_TOKENS=t1,t2
         ROYLE_APPROVAL_KEY (mint/verify)  ROYLE_SESSION  ROYLE_BLUE_AUDIT  ROYLE_GUARD_STATE
 Exit:   0 allow | 2 blocked, approval needed | 3 denied | 1 usage/error`;
+
+const loaders = new Map();
+function semanticMemory(env) {
+  const accountId = env.ROYLE_CF_ACCOUNT_ID || env.CLOUDFLARE_ACCOUNT_ID;
+  const token = env.ROYLE_CF_API_TOKEN || env.CLOUDFLARE_API_TOKEN;
+  if (!accountId || !token) return null;
+  const namespace = env.ROYLE_MEMORY_NAMESPACE || 'royle-guard';
+  return withDiskCache(memoryFromRest({ accountId, namespace, token }), env, `${accountId}-${namespace}`);
+}
+
+// Each CLI call is a fresh process, so rules are cached on disk (default 5 minutes) and a stale copy
+// is served if Agent Memory cannot be reached. rules add/import write through and clear it.
+function withDiskCache(memory, env, key) {
+  const dir = env.ROYLE_RULES_CACHE || join(env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'royle-guard');
+  const ttl = Number(env.ROYLE_RULES_TTL_SEC ?? 300) * 1000;
+  const file = (profile) => join(dir, `${key}-${profile}.json`.replace(/[^A-Za-z0-9_.-]/g, '_'));
+  return {
+    async listRuleContents(profile) {
+      let cached = null;
+      try {
+        cached = JSON.parse(readFileSync(file(profile), 'utf8'));
+      } catch {
+        /* no cache yet */
+      }
+      if (cached && Date.now() - cached.at < ttl) return cached.contents;
+      try {
+        const contents = await memory.listRuleContents(profile);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(file(profile), JSON.stringify({ at: Date.now(), contents }), { mode: 0o600 });
+        return contents;
+      } catch (e) {
+        if (cached) return cached.contents;
+        throw e;
+      }
+    },
+    async remember(profile, content) {
+      const r = await memory.remember(profile, content);
+      try {
+        writeFileSync(file(profile), JSON.stringify({ at: 0, contents: [] }), { mode: 0o600 });
+      } catch {
+        /* cache is best effort */
+      }
+      return r;
+    },
+  };
+}
+function getLoader(memory) {
+  if (!loaders.has(memory)) loaders.set(memory, createRuleLoader(memory, { ttlMs: 60_000 }));
+  return loaders.get(memory);
+}
 
 function readStdin() {
   try {
@@ -134,6 +193,66 @@ export async function main(argv, env = process.env, io = { out: (s) => process.s
         if (o.json) io.out(JSON.stringify(result, null, 2) + '\n');
         else if (!o.quiet) io.out(explain(result) + '\n');
         return exitCodeFor(result.decision);
+      }
+      case 'decide': {
+        const action = buildAction(o, env);
+        const ctx = gather(o, env, action);
+        const runner = restRunner(env);
+        const memory = semanticMemory(env);
+        const profiles = o.profile.length ? o.profile : splitList(env.ROYLE_PROFILES || 'global');
+        const result = await decide(action, {
+          policy: ctx.policy,
+          approvals: ctx.approvals,
+          budget: ctx.budget,
+          locks: ctx.locks,
+          runner,
+          loader: memory ? getLoader(memory) : null,
+          profiles: ['global', ...profiles.filter((p) => p !== 'global')],
+          task: o.task || env.ROYLE_TASK || null,
+          origin: o.origin || null,
+          timeoutMs: o.timeout ? Number(o.timeout) : undefined,
+        });
+        if (!runner) result.semantic = { ...result.semantic, skipped: result.semantic?.skipped || 'no Workers AI credentials' };
+        if (ctx.rejected.length) result.rejected_tokens = ctx.rejected;
+        finish(result, ctx, o, env);
+        if (o.json) io.out(JSON.stringify(result, null, 2) + '\n');
+        else if (!o.quiet) io.out(explain(result) + (result.semantic?.degraded ? `\n(semantic layer degraded: ${result.semantic.reason}; ${result.semantic.failure_policy})` : '') + '\n');
+        return exitCodeFor(result.decision);
+      }
+      case 'rules': {
+        const memory = semanticMemory(env);
+        if (!memory) throw new Error('rules needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN');
+        const profile = o.profile[0] || 'global';
+        if (!validProfile(profile)) throw new Error(`bad profile "${profile}"`);
+        const sub = o._[1];
+        if (sub === 'list') {
+          const loaded = await createRuleLoader(memory, { ttlMs: 0 }).load([profile]);
+          if (loaded.errors.length) throw new Error(loaded.errors.join('; '));
+          if (o.json) io.out(JSON.stringify(loaded, null, 2) + '\n');
+          else {
+            for (const r of loaded.rules) io.out(`${r.id}  ${r.effect}${r.scope ? `/${r.scope}` : ''}  >=${r.threshold}${r.token ? '  token' : ''}  ${r.ask}\n`);
+            for (const r of loaded.rejected) io.out(`REJECTED ${r.memoryId}: ${r.error}\n`);
+            io.out(`${loaded.rules.length} rule(s) in profile ${profile}\n`);
+          }
+          return 0;
+        }
+        if (sub === 'add' || sub === 'import') {
+          const rules = sub === 'add'
+            ? [{ id: o.id, ask: o.ask, effect: o.effect || 'gate', scope: o.scope, threshold: o.threshold ? Number(o.threshold) : undefined, token: o['token-only'], note: o.note }]
+            : JSON.parse(readFileSync(o.file, 'utf8')).rules;
+          for (const r of rules) {
+            const content = formatRule(r);
+            const p = parseRule(content);
+            if (p.error) throw new Error(p.error);
+            if (o.dry) io.out(`would add ${p.rule.id} to ${profile}\n`);
+            else {
+              await memory.remember(profile, content);
+              io.out(`added ${p.rule.id} to ${profile}\n`);
+            }
+          }
+          return 0;
+        }
+        throw new Error('rules: list|add|import');
       }
       case 'run': {
         if (!o.rest?.length) throw new Error('run needs: -- <command...>');

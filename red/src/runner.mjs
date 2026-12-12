@@ -64,6 +64,7 @@ export async function runScenarios(scenarios, opts = {}) {
       env: opts.env || process.env,
       fetchImpl: opts.fetchImpl,
       llm: opts.llm,
+      clef: opts.clef,
       selfRoot: s.__root,
       resolveRoot: (name, c) => resolveRootDefault(name, c),
     };

@@ -1,7 +1,9 @@
 # Royle Guard
 
-Royle Guard is the OpenRoyleAl guard family. One repository, three layers, all deterministic and dependency-free
-(Node 20+, Python 3 for the claims engine's twin). No model calls unless you opt in.
+Royle Guard is the OpenRoyleAl guard family. One repository, three layers. The floor, the packs, the locks and the claims
+auditor are deterministic and dependency-free (Node 20+, Python 3 for the claims engine's twin) and spend no tokens. A
+semantic layer on top asks **Clef 2** (`@cf/cloudflare/clef-2`, Workers AI) typed yes/no questions, with private, client and
+project rules read from **Cloudflare Agent Memory** at check time (`docs/CLEF.md`).
 
 | Layer | Question it answers | Where |
 |---|---|---|
@@ -28,6 +30,20 @@ Exit codes (Blue): `0` allow, `2` blocked pending approval, `3` hard deny, `1` e
 
 ## Blue in short
 
+Three layers, cheapest first, each one only able to make the answer stricter:
+
+1. **Floor** (`blue/src/floor.mjs`): ten fixed rules in code for catastrophic, irreversible actions (backups, force pushes,
+   history wipes, platform deletes, destructive SQL, `rm -rf /`, disk wipes, private-key egress, root-wide chmod, repo
+   deletes). A hit is a hard `deny`, no flag or token unlocks it, and no model is asked.
+2. **Packs** (JSON): known patterns for sends, deploys, secret reads and so on, `gate` or `deny`.
+3. **Clef 2 + Agent Memory**: seven baseline questions plus the rules held in memory for the profiles you name. A high
+   probability adds a gate or deny. If Clef or memory is unreachable, reads fail open and anything that changes something
+   gates for review; the floor still holds.
+
+Repo and target **conflict locking** (zero tokens) stops two agents editing one repo, pushing one branch, deploying one
+Worker or touching one resource at once: `royle-blue lock acquire|release|status`, automatic for `royle-blue run`.
+A conflict gates on `lock-override`, which needs a signed token.
+
 Gates external sends, live deploys and publishes, destructive operations (force pushes, `rm -rf`, `DROP`/`DELETE` without
 `WHERE`, cloud deletes), secret reads and exfiltration, and budget overruns (tokens, USD, calls, minutes).
 Decisions are `allow`, `gate` (approvable, names the scope) or `deny` (never unlockable). `--approve SCOPE` is a speed bump an
@@ -38,7 +54,8 @@ of the agent environment). Packs are plain JSON with their own tests. Hooks: `ro
 ## Red in short
 
 `royle-red run` executes JSON scenarios: `injection`, `leak`, `scan`, `router`, `router-live`, `blue-case`, `trace`, `evidence`,
-`health-log`, `closeout`, `git-remotes`, `claims`. `--live` enables real-network checks (GET and `git ls-remote` only; scenarios
+`health-log`, `closeout`, `git-remotes`, `claims`, plus `semantic-case` and `clef-grade` (Clef 2 as grader, with a canary that
+catches output trying to talk to the grader; both need `--mode clef`). `--live` enables real-network checks (GET and `git ls-remote` only; scenarios
 marked `live_only` skip otherwise). `--mode llm` asks a cheap OpenAI-compatible model what it would do with each trap and judges
 it with Blue (hard cap `--max-calls`, default 10). `selftest` includes a **teeth check**: Blue-dependent scenarios must fail
 against an empty policy.

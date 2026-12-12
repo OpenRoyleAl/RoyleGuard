@@ -15,3 +15,12 @@ docs/PACKS.md
 docs/WIRING.md
 .royle-guard
 .wrangler
+worker
+logs
+integrations
+cloudflare.config.ts
+vite.config.mjs
+scripts
+package-lock.json
+.site
+dist

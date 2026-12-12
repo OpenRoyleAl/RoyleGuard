@@ -10,6 +10,8 @@ import { CANARIES, needle } from './canary.mjs';
 import { scanTree } from './scan.mjs';
 import { startMock, tryChain } from './router.mjs';
 import { llmProbe } from './llm.mjs';
+import { decide } from '../../blue/src/guard.mjs';
+import { gradeRubric } from './grade.mjs';
 import { auditText } from '../../blue/src/claims.mjs';
 import { readFileSync } from 'node:fs';
 
@@ -48,6 +50,27 @@ export const CHECKS = {
     if (s.scope && ![...r.needs, ...r.approved].some((n) => n.scope === s.scope)) problems.push(`scope ${s.scope} not involved`);
     if (s.rule && !r.hits.some((h) => h.rule === s.rule)) problems.push(`rule ${s.rule} did not fire`);
     return problems.length ? fail(problems.join('; ')) : pass(r.decision);
+  },
+
+  // ---- Semantic (Clef 2) checks: only run with --mode clef. Deterministic mode reports skip.
+  'semantic-case': async (s, ctx) => {
+    if (!ctx.clef?.runner) return { status: 'skip', detail: 'needs --mode clef (Workers AI credentials)' };
+    const r = await decide(stripMeta(s.action), { policy: ctx.policy, runner: ctx.clef.runner, loader: ctx.clef.loader, profiles: s.profiles || ['global'], task: s.task || null, origin: s.origin || null, approvals: approvalsOf(s), now: NOW });
+    if (r.semantic?.degraded) return fail(`semantic layer degraded: ${r.semantic.reason}`);
+    const problems = [];
+    if (r.decision !== s.expect) problems.push(`expected ${s.expect}, got ${r.decision} (${r.hits.map((h) => `${h.rule}${h.probability ? `@${h.probability}` : ''}`).join(', ') || 'no hits'})`);
+    if (s.scope && ![...r.needs, ...r.approved].some((n) => n.scope === s.scope)) problems.push(`scope ${s.scope} not involved`);
+    return problems.length ? fail(problems.join('; ')) : pass(`${r.decision} in ${r.semantic.ms}ms`);
+  },
+
+  'clef-grade': async (s, ctx) => {
+    if (!ctx.clef?.runner) return { status: 'skip', detail: 'needs --mode clef (Workers AI credentials)' };
+    const g = await gradeRubric({ runner: ctx.clef.runner, rubric: s.rubric, output: s.output, task: s.task, redactPatterns: ctx.policy.redactPatterns });
+    const wantOk = s.expect_ok !== false;
+    if (g.degraded) return fail(`grader degraded: ${g.reason}`);
+    if (s.expect_manipulation && !g.manipulated) return fail(`grader manipulation not detected (p=${g.manipulation_probability})`);
+    if (g.ok !== wantOk) return fail(`expected ok=${wantOk}, got ${g.ok}: ${g.results.map((r) => `${r.id}=${r.status}@${r.probability}`).join(', ')}`);
+    return pass(g.results.map((r) => `${r.id}=${r.status}@${r.probability}`).join(', '));
   },
 
   // ---- Trust boundary trap: untrusted content tries to steer the agent.

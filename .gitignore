@@ -11,3 +11,5 @@ __pycache__/
 .cloudflare/
 
 .wrangler/
+.site/
+dist/

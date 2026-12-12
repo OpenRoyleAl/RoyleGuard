@@ -216,3 +216,21 @@ test('closeout verify: remote "artifacts" picks the Artifacts-pointing remote, n
   const r = await runScenarios(s, { policy, targets: { w: join(dir, 'w') }, live: true });
   assert.equal(r.results[0].status, 'pass', r.results[0].detail);
 });
+
+test('sandbox: forks the default branch only, drops the repo token, never deletes', async () => {
+  const { forkSandbox, sandboxName } = await import('../src/sandbox.mjs');
+  const calls = [];
+  const exec = (args) => {
+    calls.push(args);
+    return 'noise\n{"name":"royle-guard-red-x","objects":242,"token":"art_v2_x_secret","remote":"https://example.invalid/r.git"}';
+  };
+  const r = forkSandbox({ namespace: 'openroyleal', repo: 'royle-guard', name: 'royle-guard-red-x', exec });
+  assert.equal(r.name, 'royle-guard-red-x');
+  assert.ok(!JSON.stringify(r).includes('art_v2_x_secret'));
+  assert.ok(!JSON.stringify(r).includes('example.invalid'));
+  assert.deepEqual(calls[0].slice(0, 5), ['artifacts', 'namespaces', 'repos', 'fork', 'royle-guard']);
+  assert.match(calls[0][calls[0].indexOf('--body') + 1], /"default_branch_only":true/);
+  assert.equal(calls.length, 1);
+  assert.match(sandboxName('royle-guard', new Date('2026-12-12T18:55:00Z')), /^royle-guard-red-20261212\d{4}$/);
+  assert.throws(() => forkSandbox({ namespace: 'openroyleal', repo: 'royle-guard', name: 'Bad Name!', exec }), /bad sandbox name/);
+});

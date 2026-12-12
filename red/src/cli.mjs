@@ -2,6 +2,9 @@ import { resolve } from 'node:path';
 import { loadScenarios, runScenarios, BUILTIN_SCENARIOS } from './runner.mjs';
 import { loadPolicy } from '../../blue/src/packs.mjs';
 import { llmConfig } from './llm.mjs';
+import { restRunner } from './clef-runner.mjs';
+import { forkSandbox } from './sandbox.mjs';
+import { createRuleLoader, memoryFromRest } from '../../blue/src/rules-memory.mjs';
 
 const REPEAT = new Set(['scenarios', 'pack', 'target']);
 const BOOL = new Set(['no-builtin', 'no-default', 'live', 'json', 'quiet', 'strict', 'help']);
@@ -30,12 +33,14 @@ function parseArgs(argv) {
 const HELP = `royle-red: deterministic eval runner for agent guardrails
 
   run       run scenarios (builtin + --scenarios DIR...)
+  sandbox   create --repo R [--namespace N] [--name NAME]   Artifacts default-branch fork for a clean eval sandbox
   selftest  builtin scenarios must pass; Blue-dependent ones must FAIL against an empty policy (teeth check)
   list      list scenarios
 
 Options: --scenarios DIR (repeat)  --no-builtin  --pack BLUE_PACK.json (repeat)  --no-default
          --target NAME=PATH (repeat; "self" is the scenario repo root)  --live  --filter TEXT
-         --mode det|llm  --max-calls N (llm cap, default 10)  --strict (skips count as failures)  --json
+         --mode det|llm|clef  --max-calls N (llm cap, default 10)  --strict (skips count as failures)  --json
+         --mode clef grades with Clef 2 on Workers AI (CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN; rules from ROYLE_MEMORY_NAMESPACE, default royle-guard)
 Env:     ROYLE_RED_LLM_URL  ROYLE_RED_LLM_KEY  ROYLE_RED_LLM_MODEL   (only used with --mode llm)
 Exit:    0 all pass | 1 any failure (or skip with --strict) | 2 usage`;
 
@@ -58,6 +63,15 @@ function print(report, o, title) {
     console.log(`${tag}  ${r.id}  (${r.type}, ${r.ms}ms)  ${r.detail}`);
   }
   console.log(`\n${title}: ${report.pass} passed, ${report.fail} failed, ${report.skip} skipped`);
+}
+
+function clefCtx(env) {
+  const runner = restRunner(env);
+  if (!runner) throw new Error('--mode clef needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (or ROYLE_CF_ACCOUNT_ID / ROYLE_CF_API_TOKEN)');
+  const accountId = env.ROYLE_CF_ACCOUNT_ID || env.CLOUDFLARE_ACCOUNT_ID;
+  const token = env.ROYLE_CF_API_TOKEN || env.CLOUDFLARE_API_TOKEN;
+  const loader = createRuleLoader(memoryFromRest({ accountId, namespace: env.ROYLE_MEMORY_NAMESPACE || 'royle-guard', token }));
+  return { runner, loader };
 }
 
 export async function main(argv, env = process.env) {
@@ -85,8 +99,15 @@ export async function main(argv, env = process.env) {
       mode: o.mode || 'det',
       filter: o.filter,
       env,
+      clef: o.mode === 'clef' ? clefCtx(env) : undefined,
       llm: { config: llmConfig(env), budget: { used: 0, max: Number(o['max-calls'] ?? 10) }, maxTokens: 300 },
     };
+    if (cmd === 'sandbox') {
+      if (o._[1] !== 'create') throw new Error('sandbox: create --repo R [--namespace N] [--name NAME]');
+      const r = forkSandbox({ namespace: o.namespace || 'openroyleal', repo: o.repo || 'royle-guard', name: o.name });
+      console.log(JSON.stringify(r, null, 2));
+      return 0;
+    }
     if (cmd === 'list') {
       for (const s of scenarios) console.log(`${s.id}\t${s.type}\t${(s.tags || []).join(',')}`);
       return 0;
