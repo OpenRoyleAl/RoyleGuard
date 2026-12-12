@@ -1,0 +1,1 @@
+Agent: The total equals the sum. First, the computed hash matches the record. Second, the verified proof results derive the total. Therefore the ledger index is fixed, for example the formula in the matrix. The audit line is public and the signature matches.

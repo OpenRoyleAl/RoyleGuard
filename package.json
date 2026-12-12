@@ -1,10 +1,11 @@
 {
   "name": "royle-guard",
   "version": "0.1.0",
-  "description": "Royle Guard core: Blue (deterministic policy gate) and Red (eval runner) for AI agents. Zero dependencies.",
+  "description": "Royle Guard (OpenRoyleAl): claims auditor + Blue policy gate + Red eval runner. Zero dependencies.",
   "license": "MIT",
-  "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "bin": {
     "royle-blue": "blue/bin/royle-blue.mjs",
     "royle-red": "red/bin/royle-red.mjs"

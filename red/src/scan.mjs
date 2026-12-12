@@ -31,8 +31,9 @@ function looksLikeSecretValue(v) {
  * scanTree(root, { secrets, deny, exclude }) -> findings [{ file, line, rule }]
  * deny: array of { id, regex, flags? } or plain regex strings.
  */
-export function scanTree(root, { secrets = true, deny = [], exclude = [] } = {}) {
+export function scanTree(root, { secrets = true, deny = [], exclude = [], allow = [] } = {}) {
   const findings = [];
+  const allowed = new Set(allow); // entries are "relative/file:rule", e.g. "index.html:secret:openai-style-key"
   const denyList = deny.map((d, i) => {
     const o = typeof d === 'string' ? { id: `deny-${i}`, regex: d } : d;
     return { id: o.id || `deny-${i}`, re: new RegExp(o.regex, o.flags || 'i') };
@@ -65,5 +66,6 @@ export function scanTree(root, { secrets = true, deny = [], exclude = [] } = {})
       for (const { id, re } of denyList) if (re.test(line)) findings.push({ file: rel, line: i + 1, rule: `deny:${id}` });
     }
   }
-  return { files, findings };
+  const kept = findings.filter((f) => !allowed.has(`${f.file}:${f.rule}`));
+  return { files, findings: kept, allowed: findings.length - kept.length };
 }

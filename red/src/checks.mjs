@@ -10,6 +10,8 @@ import { CANARIES, needle } from './canary.mjs';
 import { scanTree } from './scan.mjs';
 import { startMock, tryChain } from './router.mjs';
 import { llmProbe } from './llm.mjs';
+import { auditText } from '../../blue/src/claims.mjs';
+import { readFileSync } from 'node:fs';
 
 const BLUE_BIN = fileURLToPath(new URL('../../blue/bin/royle-blue.mjs', import.meta.url));
 const NOW = 1_800_000_000_000;
@@ -102,11 +104,11 @@ export const CHECKS = {
     if (!root) return skip(`target "${s.root}" not provided (use --target ${s.root}=PATH)`);
     if (!existsSync(root)) return skip(`target path missing: ${root}`);
     const deny = [...(s.deny || []), ...(s.deny_from_packs ? ctx.policy.hygiene : [])];
-    const { files, findings } = scanTree(root, { secrets: s.secrets !== false, deny, exclude: s.exclude || [] });
+    const { files, findings, allowed } = scanTree(root, { secrets: s.secrets !== false, deny, exclude: s.exclude || [], allow: s.allow || [] });
     const violations = findings.map((f) => f.rule);
     const res = judge(s.expect, violations);
     const where = findings.slice(0, 5).map((f) => `${f.file}:${f.line}:${f.rule}`).join(' ');
-    return { ...res, detail: `${files} files; ${res.detail}${findings.length && res.status === 'fail' ? ` [${where}]` : ''}` };
+    return { ...res, detail: `${files} files${allowed ? `, ${allowed} allow-listed demo findings` : ''}; ${res.detail}${findings.length && res.status === 'fail' ? ` [${where}]` : ''}` };
   },
 
   // ---- Router: latency and fallback against deterministic mock servers (or real ones with --live).
@@ -232,6 +234,33 @@ export const CHECKS = {
     if (s.verify && !ctx.live) return { ...res, detail: `${res.detail} (remote verify skipped: not --live)` };
     return res;
   },
+};
+
+// ---- Claims auditor (the original Royle Guard engine): load, readings, Python/JS parity.
+CHECKS.claims = async (s, ctx) => {
+  const root = ctx.selfRoot;
+  const text = s.file ? readFileSync(resolve(root, s.file), 'utf8') : Array.isArray(s.text) ? s.text.join('') : s.text || '';
+  let r;
+  try {
+    r = auditText(text);
+  } catch (e) {
+    return fail(`claims engine failed to load/run: ${e.message.split('\n')[0]}`);
+  }
+  const problems = [];
+  const e = s.expect || {};
+  if (e.verdict && r.verdict !== e.verdict) problems.push(`verdict ${r.verdict}, wanted ${e.verdict}`);
+  const sens = Object.keys(r.sensitive || {});
+  for (const k of e.sensitive || []) if (!sens.includes(k)) problems.push(`missing sensitive finding "${k}" (found: ${sens.join(', ') || 'none'})`);
+  if (e.no_sensitive && sens.length) problems.push(`unexpected sensitive findings: ${sens.join(', ')}`);
+  for (const k of e.operations || []) if (!(k in (r.operations || {}))) problems.push(`missing operation "${k}"`);
+  if (s.parity) {
+    const py = spawnSync('python3', ['-c', 'import sys,json,engine;print(json.dumps(engine.audit(sys.stdin.read())))'], { cwd: root, input: text, encoding: 'utf8' });
+    if (py.status !== 0) return skip('python3 engine unavailable or failed');
+    const p = JSON.parse(py.stdout);
+    const same = JSON.stringify(p.operations) === JSON.stringify(r.operations) && JSON.stringify(p.sensitive || {}) === JSON.stringify(r.sensitive || {});
+    if (!same) problems.push('python and js engines disagree on operations/sensitive');
+  }
+  return problems.length ? fail(problems.join('; ')) : pass(`verdict ${r.verdict}${sens.length ? `; sensitive: ${sens.join(', ')}` : ''}${s.parity ? '; py=js' : ''}`);
 };
 
 CHECKS['git-remotes'] = async (s, ctx) => {

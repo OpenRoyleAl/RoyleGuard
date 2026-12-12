@@ -1,0 +1,17 @@
+.git
+.gitignore
+node_modules
+__pycache__
+*.pyc
+tests
+video/build_walkthrough.py
+wrangler.toml
+.cloudflare
+blue
+red
+package.json
+LICENSE
+docs/PACKS.md
+docs/WIRING.md
+.royle-guard
+.wrangler

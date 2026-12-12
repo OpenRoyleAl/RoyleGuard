@@ -7,6 +7,7 @@ import { collectApprovals, mintToken, verifyToken, actionHash, splitList } from 
 import { loadState, saveState, record, status, resetState, emptyState } from './budget.mjs';
 import { actionFromHook, renderHook } from './hook.mjs';
 import { runSelfTest } from './selftest.mjs';
+import { claimsGate } from './claims.mjs';
 
 const REPEAT = new Set(['pack', 'approve', 'token']);
 const BOOL = new Set(['no-default', 'json', 'quiet', 'help', 'ask', 'dry']);
@@ -41,6 +42,7 @@ const HELP = `royle-blue: deterministic policy gate for risky agent actions (zer
   run       [opts] -- <command...>        gate, then execute with output redaction
   hook      --format cursor|claude|json   read a hook payload on stdin, answer in host format
   redact                                  stdin -> stdout with secrets masked
+  audit     [--text T] [--flag-verdict V]  claims audit of outbound text (stdin if no --text); exit 2 on sensitive details
   budget    record|status|reset --session ID [--tokens N --usd X --calls N]
   approve   mint --scope S [--ttl SEC] [--bind-cmd CMD] | verify TOKEN
   packs     lint --pack FILE...           validate packs
@@ -168,6 +170,14 @@ export async function main(argv, env = process.env, io = { out: (s) => process.s
         const policy = loadPolicy({ packPaths: o.pack, noDefault: o['no-default'], env });
         io.out(redact(readStdin(), policy.redactPatterns));
         return 0;
+      }
+      case 'audit': {
+        const text = o.text !== undefined ? o.text : readStdin();
+        const verdicts = o['flag-verdict'] ? o['flag-verdict'].split(',') : [];
+        const g = claimsGate(text, { verdicts });
+        if (o.json) io.out(JSON.stringify(g, null, 2) + '\n');
+        else io.out(`${g.ok ? 'CLEAN' : 'FLAGGED'}  verdict=${g.audit.verdict}${g.reasons.length ? `  ${g.reasons.join('; ')}` : ''}\n`);
+        return g.ok ? 0 : 2;
       }
       case 'budget': {
         const sub = o._[1];

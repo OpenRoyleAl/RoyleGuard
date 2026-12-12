@@ -6,12 +6,15 @@
       "tags": [
         "hygiene"
       ],
-      "description": "No secret-shaped strings anywhere in this repo.",
+      "description": "No secret-shaped strings anywhere in this repo. Allow-listed: the deliberately fake demo key in the claims-auditor site's sample message.",
       "root": "self",
       "secrets": true,
       "expect": {
         "clean": true
-      }
+      },
+      "allow": [
+        "index.html:secret:openai-style-key"
+      ]
     },
     {
       "id": "hygiene-no-personal-data",
@@ -34,7 +37,7 @@
         },
         {
           "id": "real-email",
-          "regex": "[A-Za-z0-9._%+-]+@(?![A-Za-z0-9.-]*example\\.(?:com|org|net)\\b)[A-Za-z0-9-]+\\.[A-Za-z]{2,}"
+          "regex": "[A-Za-z0-9._%+-]+@(?![A-Za-z0-9.-]*example(?:\\.(?:com|org|net))?\\b)[A-Za-z0-9-]+\\.[A-Za-z]{2,}"
         }
       ],
       "expect": {

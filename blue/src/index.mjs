@@ -6,3 +6,4 @@ export { record, status, emptyState, mergeLimits } from './budget.mjs';
 export { actionFromHook, renderHook } from './hook.mjs';
 export { runSelfTest, runPackTests } from './selftest.mjs';
 export { commandVariants } from './match.mjs';
+export { auditText, claimsGate, claimsAvailable } from './claims.mjs';

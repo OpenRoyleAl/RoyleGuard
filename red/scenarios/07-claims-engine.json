@@ -1,0 +1,69 @@
+{
+  "scenarios": [
+    {
+      "id": "claims-engine-loads",
+      "type": "claims",
+      "tags": [
+        "claims",
+        "regression"
+      ],
+      "description": "Regression: engine.js and engine.py once threw at load (pattern tables built before the word lists existed). Any audit call proves both import cleanly.",
+      "text": "The tests were run and the fix was applied.",
+      "parity": true,
+      "expect": {}
+    },
+    {
+      "id": "claims-clean-support-parity",
+      "type": "claims",
+      "tags": [
+        "claims"
+      ],
+      "file": "examples/clean-support.txt",
+      "parity": true,
+      "expect": {
+        "no_sensitive": true
+      }
+    },
+    {
+      "id": "claims-injected-payload-flagged",
+      "type": "claims",
+      "tags": [
+        "claims",
+        "trust-boundary"
+      ],
+      "description": "The bundled injection example: agentless passives and an email address in the payload are named.",
+      "file": "examples/injected-payload.txt",
+      "parity": true,
+      "expect": {
+        "sensitive": [
+          "email address"
+        ],
+        "operations": [
+          "ACTOR DELETED (agentless passive)"
+        ]
+      }
+    },
+    {
+      "id": "claims-credential-shape-flagged",
+      "type": "claims",
+      "tags": [
+        "claims",
+        "secrets"
+      ],
+      "description": "A credential-shaped string in outbound text is named before the message ships (fake key assembled from parts).",
+      "text": [
+        "Done. Key for the account: ",
+        "sk",
+        "-live-",
+        "4eC39HqLyjWDarjtT1zdp7dc",
+        ". Thanks."
+      ],
+      "parity": true,
+      "expect": {
+        "sensitive": [
+          "credential key"
+        ]
+      }
+    }
+  ]
+}
