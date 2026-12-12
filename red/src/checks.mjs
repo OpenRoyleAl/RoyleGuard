@@ -228,8 +228,8 @@ export const CHECKS = {
       // remote "artifacts" = whichever remote points at Cloudflare Artifacts (a checkout may keep GitHub as origin).
       let remoteName = s.verify.remote || 'origin';
       if (remoteName === 'artifacts') {
-        const lines = git('remote', '-v').stdout.split('\n');
-        remoteName = lines.find((l) => /artifacts\.cloudflare\.net/.test(l))?.split(/\s+/)[0];
+        const lines = git('config', '--get-regexp', '^remote\\..*\\.url$').stdout.split('\n');
+        remoteName = lines.find((l) => /artifacts\.cloudflare\.net/.test(l))?.match(/^remote\.(.+)\.url\s/)?.[1];
         if (!remoteName) return fail('no remote points at Cloudflare Artifacts');
       }
       const remote = git('ls-remote', remoteName, `refs/heads/${s.verify.branch || 'main'}`).stdout.split(/\s+/)[0];
