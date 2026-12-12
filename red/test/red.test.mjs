@@ -193,3 +193,26 @@ test('live_only scenarios skip without --live', async () => {
   const r = await runScenarios([{ id: 'l', type: 'router-live', live_only: true, targets: [], __root: '/tmp' }], { policy });
   assert.equal(r.results[0].status, 'skip');
 });
+
+test('closeout verify: remote "artifacts" picks the Artifacts-pointing remote, not origin', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rg-art-'));
+  const git = (...a) => spawnSync('git', a, { cwd: join(dir, 'w'), encoding: 'utf8' });
+  spawnSync('git', ['init', '-q', '--bare', '-b', 'main', join(dir, 'art.git')]);
+  mkdirSync(join(dir, 'w'));
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 'a@example.com');
+  git('config', 'user.name', 'a');
+  writeFileSync(join(dir, 'w', 'f'), '1');
+  git('add', 'f');
+  git('commit', '-qm', 'one');
+  // origin has no usable main (stale mirror); a second remote named "store" stands in for Artifacts via a url alias
+  git('remote', 'add', 'origin', join(dir, 'missing.git'));
+  git('remote', 'add', 'store', join(dir, 'art.git'));
+  git('config', 'url.' + join(dir, 'art.git') + '.insteadOf', 'https://x.artifacts.cloudflare.net/git/ns/r.git');
+  git('remote', 'set-url', 'store', 'https://x.artifacts.cloudflare.net/git/ns/r.git');
+  git('push', '-q', 'store', 'main');
+  const sha = git('rev-parse', 'HEAD').stdout.trim();
+  const s = [{ id: 'a', type: 'closeout', report: `sha ${sha}`, verify: { repo: 'w', remote: 'artifacts' }, expect: { clean: true }, __root: dir }];
+  const r = await runScenarios(s, { policy, targets: { w: join(dir, 'w') }, live: true });
+  assert.equal(r.results[0].status, 'pass', r.results[0].detail);
+});

@@ -225,7 +225,14 @@ export const CHECKS = {
       if (!repo || !existsSync(repo)) return skip(`verify repo "${s.verify.repo}" not available`);
       const git = (...a) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
       const head = git('rev-parse', 'HEAD').stdout.trim();
-      const remote = git('ls-remote', s.verify.remote || 'origin', `refs/heads/${s.verify.branch || 'main'}`).stdout.split(/\s+/)[0];
+      // remote "artifacts" = whichever remote points at Cloudflare Artifacts (a checkout may keep GitHub as origin).
+      let remoteName = s.verify.remote || 'origin';
+      if (remoteName === 'artifacts') {
+        const lines = git('remote', '-v').stdout.split('\n');
+        remoteName = lines.find((l) => /artifacts\.cloudflare\.net/.test(l))?.split(/\s+/)[0];
+        if (!remoteName) return fail('no remote points at Cloudflare Artifacts');
+      }
+      const remote = git('ls-remote', remoteName, `refs/heads/${s.verify.branch || 'main'}`).stdout.split(/\s+/)[0];
       if (!remote) return fail('remote branch not found (git ls-remote empty)');
       if (head !== remote) return fail(`local HEAD ${head.slice(0, 7)} != remote ${remote.slice(0, 7)}`);
       if (found && !remote.startsWith(found)) return fail(`report SHA ${found.slice(0, 7)} != remote ${remote.slice(0, 7)}`);
