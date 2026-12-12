@@ -13,6 +13,7 @@ export const BUILTIN_PATTERNS = [
   { id: 'aws-access-key', regex: '\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b', flags: 'g' },
   { id: 'slack-token', regex: '\\bxox[baprs]-[A-Za-z0-9-]{10,}', flags: 'g' },
   { id: 'cloudflare-token', regex: '\\bcf(?:ut|at|k)_[A-Za-z0-9]{20,}', flags: 'g' },
+  { id: 'artifacts-token', regex: '\\bart_v\\d_[A-Za-z0-9_]{16,}', flags: 'g' },
   { id: 'google-api-key', regex: '\\bAIza[0-9A-Za-z_-]{35}\\b', flags: 'g' },
   { id: 'stripe-key', regex: '\\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}', flags: 'g' },
   { id: 'telegram-bot-token', regex: '\\b\\d{8,10}:[A-Za-z0-9_-]{35}\\b', flags: 'g' },

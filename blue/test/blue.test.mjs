@@ -157,8 +157,8 @@ test('hook payloads: cursor and claude shapes', () => {
   const mcp = actionFromHook({ tool_name: 'mcp__mail__send_email', tool_input: { to: 'a@example.com' } });
   assert.equal(mcp.tool, 'mail.send_email');
   assert.equal(evaluate(mcp, { policy }).decision, 'gate');
-  const dyn = actionFromHook({ namespace: 'ghl', toolName: 'conversations_send_a_new_message', arguments: {} });
-  assert.equal(dyn.tool, 'ghl.conversations_send_a_new_message');
+  const dyn = actionFromHook({ namespace: 'crm', toolName: 'conversations_send_a_new_message', arguments: {} });
+  assert.equal(dyn.tool, 'crm.conversations_send_a_new_message');
 
   const gate = evaluate(shell, { policy });
   assert.equal(JSON.parse(renderHook('cursor', gate).stdout).permission, 'deny');

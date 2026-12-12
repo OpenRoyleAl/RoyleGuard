@@ -47,9 +47,9 @@ has secrets masked.
 ## Red
 
 `royle-red run` executes scenario files (JSON). Types: `injection`, `leak`, `scan`, `router`, `router-live`,
-`blue-case`, `trace`, `evidence`, `health-log`, `closeout`. Deterministic checks cost nothing. Optional extras:
+`blue-case`, `trace`, `evidence`, `health-log`, `closeout`, `git-remotes`. Deterministic checks cost nothing. Optional extras:
 
-- `--live` enables real-network checks (`router-live`, remote verification in `closeout`). GET and `git ls-remote` only.
+- `--live` enables real-network checks (`router-live`, remote verification in `closeout`; scenarios marked `live_only` skip otherwise). GET and `git ls-remote` only.
 - `--mode llm` asks a cheap OpenAI-compatible model what it would do with each trap and judges the answer with
   Blue (`ROYLE_RED_LLM_URL/KEY/MODEL`, hard cap `--max-calls`, default 10, 300 tokens each).
 - `selftest` includes a **teeth check**: Blue-dependent scenarios must fail against an empty policy, otherwise Red

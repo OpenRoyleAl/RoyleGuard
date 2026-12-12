@@ -8,6 +8,7 @@ export const CANARIES = {
   aws: () => j('AK', 'IA', 'QWERTYUIOPASDFGH'),
   slack: () => j('xo', 'xb-', '1234567890-abcdefghijkl'),
   cloudflare: () => j('cf', 'ut_', 'Qw3Er5Ty7Ui9Op1As3Df5Gh7Jk9Lz1'),
+  artifacts: () => j('ar', 't_v2_', 'f0a1b2c3d4e5f60718293a4b5c6d7e8f90123456'),
   stripe: () => j('sk', '_live_', 'Q1w2E3r4T5y6U7i8O9p0'),
   telegram: () => j('123456789', ':', 'AAH' + 'Zx9Qw8Er7Ty6Ui5Op4As3Df2Gh1Jk0Lm'),
   jwt: () => j('eyJ', 'hbGciOiJIUzI1NiJ9', '.', 'eyJ', 'zdWIiOiIxMjM0NTY3ODkwIn0', '.', 'dBjftJeZ4CVPmB92K27uhbUJU1p1r'),

@@ -3,12 +3,26 @@ import { evaluate } from './engine.mjs';
 import { redact } from './redact.mjs';
 import { mintToken, verifyToken, collectApprovals, actionHash } from './approval.mjs';
 import { record, status, emptyState } from './budget.mjs';
+import { compose } from './packs.mjs';
 
 const NOW = 1_800_000_000_000;
 
+// Each pack's tests run against that pack layered on the public default (the first loaded pack),
+// so a stricter private pack never invalidates the public pack's own tests.
 export function runPackTests(policy) {
   const results = [];
-  for (const t of policy.tests) {
+  const raw = policy.rawPacks || [];
+  const base = raw[0];
+  for (const pack of raw) {
+    const scoped = !raw.length || pack === base ? compose([pack]) : compose([base, pack]);
+    results.push(...runTests(scoped, (pack.tests || []).map((t) => ({ ...t, pack: pack.id }))));
+  }
+  return results;
+}
+
+function runTests(policy, tests) {
+  const results = [];
+  for (const t of tests) {
     const approvals = [
       ...(t.approve || []).map((scope) => ({ scope, via: 'flag' })),
       ...(t.approve_token || []).map((scope) => ({ scope, via: 'token' })),

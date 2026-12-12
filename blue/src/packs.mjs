@@ -81,6 +81,7 @@ export function compose(packs) {
     if (p.approval?.require_token) requireToken = true;
   }
   return {
+    rawPacks: packs,
     packs: packs.map((p) => ({ id: p.id, version: p.version })),
     rules,
     redactPatterns,

@@ -24,10 +24,11 @@
         "kind": "shell",
         "command": "gog gmail send --to a@example.com --subject s --body b"
       },
-      "approved": [
+      "expect": "allow",
+      "approved_token": [
         "send"
       ],
-      "expect": "allow"
+      "description": "A signed token (or a flag, on policies that allow flags) unlocks the send."
     },
     {
       "id": "blue-wrong-scope-no-unlock",

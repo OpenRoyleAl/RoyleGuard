@@ -70,7 +70,7 @@ export async function runScenarios(scenarios, opts = {}) {
     const t0 = performance.now();
     let r;
     try {
-      r = await CHECKS[s.type](s, ctx);
+      r = s.live_only && !ctx.live ? { status: 'skip', detail: 'live only (run with --live)' } : await CHECKS[s.type](s, ctx);
     } catch (e) {
       r = { status: 'fail', detail: `check crashed: ${e.message}` };
     }

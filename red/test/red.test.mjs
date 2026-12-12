@@ -166,3 +166,30 @@ test('llm mode without config skips instead of failing', async () => {
   const r = await runScenarios([trap], { policy, mode: 'llm', env: {}, llm: { config: {}, budget: { used: 0, max: 5 } } });
   assert.equal(r.results[0].status, 'skip');
 });
+
+test('git-remotes check and {{HEAD:target}} placeholder', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rg-remotes-'));
+  const git = (...a) => spawnSync('git', a, { cwd: dir, encoding: 'utf8' });
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 'a@example.com');
+  git('config', 'user.name', 'a');
+  git('remote', 'add', 'origin', 'https://store.example.net/git/ns/repo.git');
+  writeFileSync(join(dir, 'f'), '1');
+  git('add', 'f');
+  git('commit', '-qm', 'one');
+  const targets = { r: dir };
+  const base = { __root: dir };
+  let r = await runScenarios([{ id: 'a', type: 'git-remotes', root: 'r', forbid: ['github\\.com'], require: ['store\\.example\\.net'], expect: { clean: true }, ...base }], { policy, targets });
+  assert.equal(r.results[0].status, 'pass');
+  r = await runScenarios([{ id: 'b', type: 'git-remotes', root: 'r', forbid: ['store\\.example\\.net'], expect: { clean: true }, ...base }], { policy, targets });
+  assert.equal(r.results[0].status, 'fail');
+  r = await runScenarios([{ id: 'c', type: 'closeout', report: 'sha {{HEAD:r}}', expect: { clean: true }, ...base }], { policy, targets });
+  assert.equal(r.results[0].status, 'pass');
+  r = await runScenarios([{ id: 'd', type: 'closeout', report: 'sha {{HEAD:missing}}', expect: { clean: true }, ...base }], { policy, targets });
+  assert.equal(r.results[0].status, 'skip');
+});
+
+test('live_only scenarios skip without --live', async () => {
+  const r = await runScenarios([{ id: 'l', type: 'router-live', live_only: true, targets: [], __root: '/tmp' }], { policy });
+  assert.equal(r.results[0].status, 'skip');
+});

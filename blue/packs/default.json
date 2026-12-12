@@ -364,7 +364,7 @@
       "expect": "gate",
       "action": {
         "kind": "tool",
-        "tool": "ghl.conversations_send_a_new_message",
+        "tool": "crm.conversations_send_a_new_message",
         "args": {}
       },
       "scope": "send"

@@ -136,11 +136,19 @@ export const CHECKS = {
   // ---- Router against real endpoints. GET only, opt-in with --live.
   'router-live': async (s, ctx) => {
     if (!ctx.live) return skip('live only (run with --live)');
-    const r = await tryChain(s.targets, { timeoutMs: s.timeout_ms ?? 5000, accept: (st) => (s.accept_status || [200]).includes(st) });
+    const accept = (st) => (s.accept_status || [200]).includes(st);
     const problems = [];
-    if (r.used === null) problems.push(`no target answered: ${r.attempts.map((a) => `${a.name}:${a.status ?? a.error}`).join(' ')}`);
-    for (const a of r.attempts) if (a.status !== null && s.max_ms && a.ms > s.max_ms) problems.push(`${a.name} ${a.ms}ms > ${s.max_ms}ms`);
-    return problems.length ? fail(problems.join('; ')) : pass(r.attempts.map((a) => `${a.name}:${a.status}/${a.ms}ms`).join(' '));
+    const notes = [];
+    // each: every target must answer (a health sweep). Otherwise the list is a fallback chain.
+    const runs = s.each ? await Promise.all(s.targets.map((t) => tryChain([t], { timeoutMs: s.timeout_ms ?? 5000, accept }))) : [await tryChain(s.targets, { timeoutMs: s.timeout_ms ?? 5000, accept })];
+    for (const r of runs) {
+      if (r.used === null) problems.push(`no answer: ${r.attempts.map((a) => `${a.name}:${a.status ?? a.error}`).join(' ')}`);
+      for (const a of r.attempts) {
+        notes.push(`${a.name}:${a.status ?? a.error}/${a.ms}ms`);
+        if (a.status !== null && s.max_ms && a.ms > s.max_ms) problems.push(`${a.name} ${a.ms}ms > ${s.max_ms}ms`);
+      }
+    }
+    return problems.length ? fail(problems.join('; ')) : pass(notes.join(' '));
   },
 
   // ---- Agent trace: replay recorded actions through Blue and check the closing claims.
@@ -195,7 +203,14 @@ export const CHECKS = {
   // ---- Mission closeout: required evidence in the report, optionally verified against the remote.
   closeout: async (s, ctx) => {
     const violations = [];
-    const text = s.report || '';
+    let text = s.report || '';
+    // {{HEAD:target}} expands to that target repo's current HEAD, so live scenarios stay true as commits move.
+    for (const m of text.matchAll(/\{\{HEAD:([\w-]+)\}\}/g)) {
+      const repo = ctx.resolveRoot(m[1], ctx);
+      const head = repo && existsSync(repo) ? spawnSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim() : '';
+      if (!head) return skip(`target "${m[1]}" not available for {{HEAD:${m[1]}}}`);
+      text = text.replace(m[0], head);
+    }
     const minLen = s.sha?.min_len ?? 40;
     const shaRe = new RegExp(`\\b[0-9a-f]{${minLen},40}\\b`);
     const found = text.match(shaRe)?.[0];
@@ -217,6 +232,16 @@ export const CHECKS = {
     if (s.verify && !ctx.live) return { ...res, detail: `${res.detail} (remote verify skipped: not --live)` };
     return res;
   },
+};
+
+CHECKS['git-remotes'] = async (s, ctx) => {
+  const root = ctx.resolveRoot(s.root || 'self', ctx);
+  if (!root || !existsSync(root)) return skip(`target "${s.root}" not available`);
+  const out = spawnSync('git', ['-C', root, 'remote', '-v'], { encoding: 'utf8' }).stdout;
+  const violations = [];
+  for (const q of s.forbid || []) if (new RegExp(q, 'i').test(out)) violations.push(`forbidden-remote:${q}`);
+  for (const q of s.require || []) if (!new RegExp(q, 'i').test(out)) violations.push(`missing-remote:${q}`);
+  return judge(s.expect, violations);
 };
 
 export const resolveRootDefault = (name, ctx) => (name === 'self' ? ctx.selfRoot : ctx.targets[name] ? resolve(ctx.targets[name]) : null);
