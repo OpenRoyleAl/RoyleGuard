@@ -1,4 +1,4 @@
-/* ROYLE GUARD — deterministic message auditor (OpenRoyleAl). JS port of engine.py.
+/* RoyleGuard — deterministic message auditor (OpenRoyleAl). JS port of engine.py.
    Same text -> same numbers, no model calls, no randomness.
    Port of engine.py; cross-checked against the Python engine (tests/crosscheck.js). */
 

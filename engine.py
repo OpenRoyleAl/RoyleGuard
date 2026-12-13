@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ROYLE GUARD — deterministic message auditor (OpenRoyleAl).
+"""RoyleGuard — deterministic message auditor (OpenRoyleAl).
 
 Same text -> same numbers, on any machine, no model calls, no randomness.
 
