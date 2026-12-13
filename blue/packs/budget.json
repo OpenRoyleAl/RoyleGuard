@@ -1,0 +1,56 @@
+{
+  "id": "royle-budget-guard",
+  "version": 1,
+  "description": "Runaway-token policy for agent sessions and fleets: per-session and rolling 24h fleet input-token budgets with warn and trip thresholds. Generic public policy; the budget enforcer and ops watchdog read this pack, and budgets.tokens also feeds Blue's session circuit breaker.",
+  "budgets": {
+    "tokens": 400000000
+  },
+  "budget_policy": {
+    "version": 1,
+    "metric": "input_tokens",
+    "active_within_hours": 6,
+    "session": {
+      "warn": 150000000,
+      "trip": 400000000
+    },
+    "fleet_day": {
+      "warn": 500000000,
+      "trip": 1200000000
+    },
+    "on_warn": {
+      "action": "notify",
+      "once_per": "session-day"
+    },
+    "on_trip": {
+      "action": "terminate-owner",
+      "notify": true,
+      "once_per": "session-day"
+    }
+  },
+  "tests": [
+    {
+      "name": "a session inside the budget is allowed",
+      "expect": "allow",
+      "action": {
+        "kind": "shell",
+        "command": "git status"
+      },
+      "budget": {
+        "tokens": 100000
+      }
+    },
+    {
+      "name": "a session at the trip limit gates on budget-override",
+      "expect": "gate",
+      "rule": "budget-circuit-breaker",
+      "scope": "budget-override",
+      "action": {
+        "kind": "shell",
+        "command": "git status"
+      },
+      "budget": {
+        "tokens": 400000001
+      }
+    }
+  ]
+}

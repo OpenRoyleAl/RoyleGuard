@@ -9,6 +9,7 @@
 // Advisory by design: the Worker returns a decision and what approval it needs. It never accepts
 // approvals itself, so there is nothing for a caller to self-approve.
 import defaultPack from '../blue/packs/default.json' with { type: 'json' };
+import budgetPack from '../blue/packs/budget.json' with { type: 'json' };
 import { compose } from '../blue/src/compose.mjs';
 import { decide } from '../blue/src/guard.mjs';
 import { redact } from '../blue/src/redact.mjs';
@@ -17,7 +18,7 @@ import { CLEF_MODEL } from '../blue/src/clef.mjs';
 import { createRuleLoader, memoryFromBinding, parseRule, formatRule, validProfile } from '../blue/src/rules-memory.mjs';
 import { gradeRubric } from '../red/src/grade.mjs';
 
-const policy = compose([defaultPack]);
+const policy = compose([defaultPack, budgetPack]);
 const MAX_BODY = 24 * 1024 * 1024; // up to 32 images
 const DEFAULT_PROFILES = ['global', 'openroyleal'];
 
@@ -90,6 +91,7 @@ async function route(request, env, url) {
       ok: true,
       service: 'royle-guard',
       blue: { floor_rules: FLOOR_RULE_IDS.length, packs: policy.packs.map((p) => p.id) },
+      budget: { pack: budgetPack.id, ...budgetPack.budget_policy },
       semantic: { model: CLEF_MODEL, ai: Boolean(env.AI), memory: Boolean(env.MEMORY), profiles: allowedProfiles(env) },
       auth: Boolean(env.ROYLE_API_TOKEN),
     });

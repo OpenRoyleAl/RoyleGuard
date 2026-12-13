@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { BUILTIN_PATTERNS } from '../../blue/src/redact.mjs';
 
-const SKIP_DIRS = new Set(['.git', 'node_modules', '.royle-guard', '.wrangler', '.cloudflare', 'dist']);
+const SKIP_DIRS = new Set(['.git', 'node_modules', '.royle-guard', '.wrangler', '.cloudflare', 'dist', '.site']);
 const SECRET_SUBSET = BUILTIN_PATTERNS.filter((p) => !['secret-assignment', 'bearer-token', 'url-credentials'].includes(p.id));
 
 function* walk(dir, exclude) {

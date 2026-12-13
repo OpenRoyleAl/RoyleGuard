@@ -31,6 +31,27 @@ patterns and tests concatenate. Rule ids must be unique inside a pack.
 }
 ```
 
+## Fleet budget policy
+
+`budgets` is Blue's per-session circuit breaker (`tokens`, `usd`, `calls`, `minutes`). A pack may also carry
+`budget_policy`, the shared runaway-token contract read by budget enforcers and ops watchdogs. It is data, not an
+action rule, and it is safe to publish:
+
+```json
+"budget_policy": {
+  "version": 1,
+  "metric": "input_tokens",
+  "active_within_hours": 6,
+  "session": { "warn": 150000000, "trip": 400000000 },
+  "fleet_day": { "warn": 500000000, "trip": 1200000000 },
+  "on_warn": { "action": "notify", "once_per": "session-day" },
+  "on_trip": { "action": "terminate-owner", "notify": true, "once_per": "session-day" }
+}
+```
+
+`session` bounds one conversation; `fleet_day` bounds the rolling 24h sum across every session on a machine. When
+several packs define `budget_policy`, the strictest value for each limit wins, the same rule as `budgets`.
+
 ## Rules
 
 - `effect`: `gate` (needs approval for `scope`) or `deny` (cannot be unlocked).
