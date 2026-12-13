@@ -269,7 +269,7 @@ export const CHECKS = {
   },
 };
 
-// ---- Claims auditor (the original Royle Guard engine): load, readings, Python/JS parity.
+// ---- Claims auditor (the original RoyleGuard engine): load, readings, Python/JS parity.
 CHECKS.claims = async (s, ctx) => {
   const root = ctx.selfRoot;
   const text = s.file ? readFileSync(resolve(root, s.file), 'utf8') : Array.isArray(s.text) ? s.text.join('') : s.text || '';

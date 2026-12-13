@@ -1,7 +1,7 @@
 {
   "name": "royle-guard",
   "version": "0.1.0",
-  "description": "Royle Guard (OpenRoyleAl): claims auditor + Blue policy gate + Red eval runner. Zero dependencies.",
+  "description": "RoyleGuard by OpenRoyleAl: Blue policy gate and runtime watch, Red eval runner, and the deterministic claims auditor. Zero dependencies.",
   "license": "MIT",
   "engines": {
     "node": ">=20"
@@ -11,7 +11,7 @@
     "royle-red": "red/bin/royle-red.mjs"
   },
   "scripts": {
-    "test": "node --test \"blue/test/*.test.mjs\" \"red/test/*.test.mjs\" \"worker/test/*.test.mjs\"",
+    "test": "node --test blue/test/*.test.mjs red/test/*.test.mjs worker/test/*.test.mjs",
     "selftest": "node blue/bin/royle-blue.mjs selftest --quiet && node red/bin/royle-red.mjs selftest --quiet",
     "build": "node scripts/stage-site.mjs && cf build",
     "deploy:dry": "npm run build && cf deploy --prebuilt --dry-run"

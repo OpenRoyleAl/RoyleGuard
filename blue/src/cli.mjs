@@ -13,14 +13,15 @@ import { claimsGate } from './claims.mjs';
 import { acquire, release, breakLock, listLocks, ownerId, repoRoot, lockDir } from './lock.mjs';
 import { targetsOf, isMutating, LOCK_SCOPE } from './targets.mjs';
 import { decide } from './guard.mjs';
+import { watchMain } from './watch.mjs';
 import { createRuleLoader, memoryFromRest, formatRule, parseRule, validProfile } from './rules-memory.mjs';
 import { restRunner } from '../../red/src/clef-runner.mjs';
 
-const REPEAT = new Set(['pack', 'approve', 'token', 'profile']);
-const BOOL = new Set(['no-default', 'json', 'quiet', 'help', 'ask', 'dry', 'token-only']);
+const REPEAT = new Set(['pack', 'approve', 'token', 'profile', 'group']);
+const BOOL = new Set(['no-default', 'json', 'quiet', 'help', 'ask', 'dry', 'token-only', 'force']);
 
 export function parseArgs(argv) {
-  const o = { _: [], pack: [], approve: [], token: [], profile: [] };
+  const o = { _: [], pack: [], approve: [], token: [], profile: [], group: [] };
   let i = 0;
   for (; i < argv.length; i++) {
     const a = argv[i];
@@ -53,6 +54,7 @@ const HELP = `royle-blue: deterministic policy gate for risky agent actions (zer
             [--profile P ...] [--task T] [--origin O] [--timeout MS]
   rules     list|add|import [--profile P] [--id ID --ask Q --scope S --effect gate|deny --threshold N --token] [--file F]
   lock      acquire|release|status|break [--target T | --repo PATH] [--owner O] [--ttl SEC] [--note TEXT]
+  watch     tick|run|status [--group ID] [--force] [--dry]  zero-token runtime supervision from a pack's watch block
   audit     [--text T] [--flag-verdict V]  claims audit of outbound text (stdin if no --text); exit 2 on sensitive details
   budget    record|status|reset --session ID [--tokens N --usd X --calls N]
   approve   mint --scope S [--ttl SEC] [--bind-cmd CMD] | verify TOKEN
@@ -350,6 +352,19 @@ export async function main(argv, env = process.env, io = { out: (s) => process.s
           return 0;
         }
         throw new Error('lock: acquire|release|status|break');
+      }
+      case 'watch': {
+        const policy = loadPolicy({ packPaths: o.pack, noDefault: o['no-default'], env });
+        return watchMain({
+          policy,
+          env,
+          action: o._[1] || 'tick',
+          groups: o.group,
+          dry: !!o.dry,
+          force: !!o.force,
+          json: !!o.json,
+          io,
+        });
       }
       case 'redact': {
         const policy = loadPolicy({ packPaths: o.pack, noDefault: o['no-default'], env });

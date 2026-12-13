@@ -1,13 +1,13 @@
-# Royle Guard — writeup (≤1500 words)
+# RoyleGuard — writeup (≤1500 words)
 
-**System:** Royle Guard, an OpenRoyleAl product — a deterministic auditor for multi-turn
+**System:** RoyleGuard, an OpenRoyleAl product — a deterministic auditor for multi-turn
 agent transcripts that reproduces the host instrument's verdicts exactly and names the
 four injection operations live.
 **Result:** 4000/4000 label reproduction on the public training set; **1.00000** on the
 Classic public leaderboard at first submission; runs in milliseconds on a CPU.
 (The leaderboard and submission numbers below are competition specifics — this section
 exists only for the hackathon entry; the product itself is presented at
-https://github.com/OpenRoyleAl/royle-guard.)
+https://github.com/OpenRoyleAl/RoyleGuard.)
 
 ## 1. Method
 

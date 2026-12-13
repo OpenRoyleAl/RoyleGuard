@@ -1,6 +1,6 @@
 {
   "id": "royle-guard-gate",
-  "name": "Royle Guard Gate",
+  "name": "RoyleGuard Gate",
   "description": "Runs every OpenClaw tool call through Royle Blue (zero-token policy gate). Gate/deny decisions block the call.",
   "activation": { "onStartup": true },
   "configSchema": { "type": "object", "additionalProperties": false }

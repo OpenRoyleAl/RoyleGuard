@@ -1,4 +1,4 @@
-// Royle Guard: static auditor site + API (Blue gate, Red grader). Deploy with `cf deploy`.
+// RoyleGuard: static auditor site + API (Blue gate, Red grader). Deploy with `cf deploy`.
 // The Cloudflare account comes from the active cf profile (`--profile openroyleal`), never from this file.
 import { bindings, defineConfig } from "cf/config";
 

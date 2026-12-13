@@ -1,4 +1,4 @@
-// Royle Guard Gate: OpenClaw before_tool_call -> `royle-blue hook --format json`.
+// RoyleGuard Gate: OpenClaw before_tool_call -> `royle-blue hook --format json`.
 // Zero tokens, no network. Fails closed (OpenClaw blocks the call if this handler throws or times out).
 //
 // Env (all optional):
@@ -29,7 +29,7 @@ export function evaluate(toolName, params, bin = BIN) {
 
 export default {
   id: 'royle-guard-gate',
-  name: 'Royle Guard Gate',
+  name: 'RoyleGuard Gate',
   description: 'Royle Blue policy gate for every tool call.',
   register(api) {
     if (!existsSync(BIN)) throw new Error(`royle-blue not found at ${BIN}`);
@@ -38,7 +38,7 @@ export default {
       const res = evaluate(event.toolName, event.params);
       if (res.decision === 'allow') return;
       const why = res.hits.map((h) => `${h.rule}: ${h.message}`).join(' | ');
-      const msg = `Royle Blue ${res.decision.toUpperCase()}${res.needs.length ? ` (needs ${res.needs.map((n) => n.scope).join(', ')})` : ''}. ${why} Ask Hans for approval; do not retry.`;
+      const msg = `Royle Blue ${res.decision.toUpperCase()}${res.needs.length ? ` (needs ${res.needs.map((n) => n.scope).join(', ')})` : ''}. ${why} Ask the owner for approval; do not retry.`;
       if (MODE === 'observe') return;
       return { block: true, blockReason: msg };
     });

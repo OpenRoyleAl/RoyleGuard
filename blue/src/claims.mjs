@@ -1,4 +1,4 @@
-// Bridge to the original Royle Guard claims auditor (engine.js at the repo root).
+// Bridge to the original RoyleGuard claims auditor (engine.js at the repo root).
 // Deterministic, CPU-only, zero model calls. Lets Blue look at outbound TEXT, not just actions.
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';

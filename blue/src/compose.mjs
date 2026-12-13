@@ -5,6 +5,45 @@ import { floorRules } from './floor.mjs';
 
 const EFFECTS = new Set(['gate', 'deny']);
 const SCOPE_RE = /^[a-z0-9][a-z0-9-]*$/;
+const WATCH_TYPES = new Set(['command', 'http', 'tcp-banner', 'process']);
+
+function validateAction(a, where) {
+  if (a === undefined || a === null) return;
+  if (typeof a === 'string') return;
+  if (typeof a !== 'object') throw new Error(`${where}: action must be a string, an array or an object`);
+  if (a.command !== undefined && !Array.isArray(a.command)) throw new Error(`${where}: action.command must be an array`);
+  if (!a.command && !a.shell) throw new Error(`${where}: action needs command or shell`);
+}
+
+/** Validate the private runtime-supervision block. Pure, so a Worker can load packs too. */
+export function validateWatch(w, source = 'watch') {
+  if (!w || typeof w !== 'object') throw new Error(`${source}: watch must be an object`);
+  const ids = new Set();
+  for (const g of w.groups || []) {
+    if (!g.id || typeof g.id !== 'string') throw new Error(`${source}: watch group without id`);
+    if (ids.has(g.id)) throw new Error(`${source}: duplicate watch group id "${g.id}"`);
+    ids.add(g.id);
+    if (g.every !== undefined && (!Number.isFinite(g.every) || g.every < 1))
+      throw new Error(`${source}/${g.id}: every must be a positive number of seconds`);
+    const cids = new Set();
+    for (const c of g.checks || []) {
+      const where = `${source}/${g.id}/${c.id || '?'}`;
+      if (!c.id || typeof c.id !== 'string') throw new Error(`${source}/${g.id}: check without id`);
+      if (cids.has(c.id)) throw new Error(`${where}: duplicate check id`);
+      cids.add(c.id);
+      if (!WATCH_TYPES.has(c.type)) throw new Error(`${where}: type must be one of ${[...WATCH_TYPES].join(', ')}`);
+      if (c.type === 'command' && !c.command && !c.shell) throw new Error(`${where}: command check needs command or shell`);
+      if (c.type === 'http' && !c.url) throw new Error(`${where}: http check needs url`);
+      if (c.type === 'tcp-banner' && !Number.isInteger(c.port)) throw new Error(`${where}: tcp-banner check needs port`);
+      if (c.type === 'process' && !c.pattern) throw new Error(`${where}: process check needs pattern`);
+      if (c.command !== undefined && !Array.isArray(c.command)) throw new Error(`${where}: command must be an array`);
+      if (c.failures !== undefined && (!Number.isInteger(c.failures) || c.failures < 1))
+        throw new Error(`${where}: failures must be a positive integer`);
+      validateAction(c.action, `${where}.action`);
+    }
+  }
+  return w;
+}
 
 function validateSpec(spec, where) {
   if (!spec || typeof spec !== 'object') throw new Error(`${where}: match must be an object`);
@@ -41,6 +80,7 @@ export function validatePack(pack, source = 'pack') {
     if (!p.id || !p.regex) throw new Error(`${pack.id}: redact pattern needs id and regex`);
     new RegExp(p.regex, p.flags || 'g');
   }
+  if (pack.watch) validateWatch(pack.watch, `${pack.id}.watch`);
   return pack;
 }
 

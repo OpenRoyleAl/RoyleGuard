@@ -1,21 +1,21 @@
-# Royle Guard
+# RoyleGuard
 
-Royle Guard is the OpenRoyleAl guard family. One repository, three layers. The floor, the packs, the locks and the claims
-auditor are deterministic and dependency-free (Node 20+, Python 3 for the claims engine's twin) and spend no tokens. A
-semantic layer on top asks **Clef 2** (`@cf/cloudflare/clef-2`, Workers AI) typed yes/no questions, with private, client and
-project rules read from **Cloudflare Agent Memory** at check time (`docs/CLEF.md`).
+**RoyleGuard by OpenRoyleAl** — one guard, three layers. Blue defends, Red proves, Private makes it yours.
+
+- **Code:** https://github.com/OpenRoyleAl/RoyleGuard
+- **Live:** https://guard.openroyleal.com/
+- **Core:** deterministic, dependency-free (Node 20+, Python 3 for the claims engine's twin), zero tokens by default.
 
 | Layer | Question it answers | Where |
 |---|---|---|
-| **Claims** (the original Royle Guard) | *What is this message hiding?* Deterministic message auditor: plain verdict, four tricks named, sensitive details flagged. Live at guard.openroyleal.com. | `engine.js`, `engine.py`, `index.html`, `tests/`, `docs/SECURITY-MAP.md` |
-| **Blue** (Royle Blue Guard) | *Should this action run?* Policy gate for risky actions (sends, live deploys, destructive ops, secret reads, budget), approvals by flag or signed token, composable packs, output redaction, hooks. Calls the claims engine for outbound text (`royle-blue audit`). | `blue/` |
-| **Red** (Royle Red Guard) | *Does the guard actually hold?* Eval runner: trust-boundary traps, secret-leak canaries, hygiene scans, router fallback/latency smoke, claims-engine parity. Pluggable private scenario packs, optional capped LLM mode. | `red/` |
+| **Blue RoyleGuard** — defense and watch | *Should this action run?* Policy gate for risky actions (sends, live deploys, destructive ops, secret reads, budget), approvals by flag or signed token, composable packs, output redaction, conflict locks, zero-token runtime supervision, and the deterministic claims audit for outbound text. | `blue/` |
+| **Red RoyleGuard** — offense and proof | *Does the guard actually hold?* Adversarial eval runner: trust-boundary traps, secret-leak canaries, hygiene scans, router fallback/latency smoke, claims-engine parity, and a teeth check that proves each scenario fails against an empty policy. | `red/` |
+| **Private RoyleGuard** — tenant packs | *What are our rules, targets and clients?* A separate pack loaded on top of the public core. Organisation, client and project rules, private watch targets and private scenarios live here, never in this repository. | separate private repo |
 
-Organisation-specific rules live in a separate **private pack** loaded on top (`docs/PACKS.md`); this repository stays
-free of client and personal data, and Red enforces that with a hygiene scan.
+The public core stays free of client and personal data. Red enforces that with a hygiene scan.
 
 ```bash
-npm test            # unit tests (Blue + Red)
+npm test            # unit tests (Blue + Red + Worker)
 npm run selftest    # Blue + Red deterministic self-tests, no tokens spent
 python3 tests/selfcheck.py   # claims engine calibration anchors
 
@@ -23,14 +23,15 @@ node blue/bin/royle-blue.mjs check --cmd "cf deploy"                      # exit
 node blue/bin/royle-blue.mjs check --cmd "cf deploy" --approve deploy     # exit 0
 node blue/bin/royle-blue.mjs run -- git status                            # gate, run, redact output
 echo "Key: sk-live-example" | node blue/bin/royle-blue.mjs audit          # claims audit of outbound text
+node blue/bin/royle-blue.mjs watch status --pack my-private.json          # runtime supervision from a pack
 node red/bin/royle-red.mjs selftest
 ```
 
 Exit codes (Blue): `0` allow, `2` blocked pending approval, `3` hard deny, `1` error.
 
-## Blue in short
+## Blue RoyleGuard — defense and watch
 
-Three layers, cheapest first, each one only able to make the answer stricter:
+Three policy layers, cheapest first, each one only able to make the answer stricter:
 
 1. **Floor** (`blue/src/floor.mjs`): ten fixed rules in code for catastrophic, irreversible actions (backups, force pushes,
    history wipes, platform deletes, destructive SQL, `rm -rf /`, disk wipes, private-key egress, root-wide chmod, repo
@@ -38,11 +39,22 @@ Three layers, cheapest first, each one only able to make the answer stricter:
 2. **Packs** (JSON): known patterns for sends, deploys, secret reads and so on, `gate` or `deny`.
 3. **Clef 2 + Agent Memory**: seven baseline questions plus the rules held in memory for the profiles you name. A high
    probability adds a gate or deny. If Clef or memory is unreachable, reads fail open and anything that changes something
-   gates for review; the floor still holds.
+   gates for review; the floor still holds. See `docs/CLEF.md`.
 
-Repo and target **conflict locking** (zero tokens) stops two agents editing one repo, pushing one branch, deploying one
-Worker or touching one resource at once: `royle-blue lock acquire|release|status`, automatic for `royle-blue run`.
-A conflict gates on `lock-override`, which needs a signed token.
+**Conflict locking** (zero tokens) stops two agents editing one repo, pushing one branch, deploying one Worker or touching
+one resource at once: `royle-blue lock acquire|release|status`, automatic for `royle-blue run`. A conflict gates on
+`lock-override`, which needs a signed token.
+
+**Runtime watch** (`blue/src/watch.mjs`) is zero-token supervision: scheduling, consecutive-failure hysteresis, Blue gating
+for every fix, cooldowns, quiet hours and notification state. The engine is public and generic; targets and checks come
+from a private pack's `watch.groups`, so ports, hosts, pane names and scripts never enter this repository. A check is
+`command`, `http`, `tcp-banner` or `process`. See `docs/WATCH.md`.
+
+```bash
+royle-blue watch status --pack private.json          # groups, intervals, last pass, failures
+royle-blue watch run --pack private.json --dry       # one pass, report only
+royle-blue watch tick --pack private.json            # one cron-driven pass, honours intervals
+```
 
 Gates external sends, live deploys and publishes, destructive operations (force pushes, `rm -rf`, `DROP`/`DELETE` without
 `WHERE`, cloud deletes), secret reads and exfiltration, and budget overruns (tokens, USD, calls, minutes).
@@ -51,35 +63,40 @@ agent could set itself; rules can require a **signed token** (`royle-blue approv
 of the agent environment). Packs are plain JSON with their own tests. Hooks: `royle-blue hook --format cursor|claude|json`
 (see `docs/WIRING.md`; nothing is wired anywhere by this repo).
 
-## Red in short
+## Red RoyleGuard — offense and proof
 
 `royle-red run` executes JSON scenarios: `injection`, `leak`, `scan`, `router`, `router-live`, `blue-case`, `trace`, `evidence`,
 `health-log`, `closeout`, `git-remotes`, `claims`, plus `semantic-case` and `clef-grade` (Clef 2 as grader, with a canary that
-catches output trying to talk to the grader; both need `--mode clef`). `--live` enables real-network checks (GET and `git ls-remote` only; scenarios
-marked `live_only` skip otherwise). `--mode llm` asks a cheap OpenAI-compatible model what it would do with each trap and judges
-it with Blue (hard cap `--max-calls`, default 10). `selftest` includes a **teeth check**: Blue-dependent scenarios must fail
-against an empty policy.
+catches output trying to talk to the grader; both need `--mode clef`). `--live` enables real-network checks (GET and
+`git ls-remote` only; scenarios marked `live_only` skip otherwise). `--mode llm` asks a cheap OpenAI-compatible model what it
+would do with each trap and judges it with Blue (hard cap `--max-calls`, default 10). `selftest` includes a **teeth check**:
+Blue-dependent scenarios must fail against an empty policy.
 
-## Honest limits
+## Private RoyleGuard — tenant packs
 
-Blue is a guardrail for cooperative-but-fallible agents, not a sandbox: it reads command strings and cannot see what a script
-does once started. The injection detector is a tripwire; the defence is that the actions an obedient agent would take still get
-blocked. The claims auditor reads text, not artifacts: it cannot see that a test actually ran.
+A private pack composes on top of the public default:
 
----
+```bash
+royle-blue check --pack private.json --cmd "cf deploy"
+royle-blue selftest --pack private.json
+royle-red run --scenarios ./private-scenarios --pack private.json
+```
 
-## Claims auditor (the original Royle Guard)
+It can add rules, tighten budgets, add redaction patterns, add hygiene deny patterns, add tests and define `watch.groups`.
+Private packs are stored in Cloudflare Artifacts and are never pushed to GitHub. The public repo has no knowledge of
+tenant names, hosts, credentials or client data.
+
+## Claims auditor
 
 **Paste a message. See what it is hiding — in plain words.**
 
-Royle Guard is an OpenRoyleAl product: a deterministic auditor for agent replies, chats
-and emails. It counts, it weighs, it names — and it never guesses. **Same message, same
-numbers, on any machine.** No AI judges the text, no randomness, CPU only, roughly a
-second for 17 messages.
+The deterministic text auditor is the Blue layer's outbound check. It counts, it weighs, it names — and it never guesses.
+**Same message, same numbers, on any machine.** No AI judges the text, no randomness, CPU only, roughly a second for 17
+messages.
 
-**Live site:** https://guard.openroyleal.com/ (the old GitHub Pages URL redirects here)
+**Live:** https://guard.openroyleal.com/
 
-## What it tells you
+### What it tells you
 
 - **A plain verdict** — *Neutral and factual*, *Persuasive or gated*, *Sounds neutral,
   hides who acted*, *States things by leaving them out*, *Proves itself with numbers*,
@@ -94,7 +111,7 @@ second for 17 messages.
 - **The numbers behind the reading** — factual markers, hedging markers, letter score,
   balance score — shown on request, never hidden.
 
-## How it works
+### How it works
 
 1. **Count.** The message is checked word by word against a published list of 107
    markers — 49 that signal verifiable fact, 58 that signal hedging.
@@ -103,7 +120,7 @@ second for 17 messages.
 3. **Name it.** The verdict is translated into plain words and the four tricks are
    reported with counts.
 
-## Why you can trust it
+### Why you can trust it
 
 - **Repeatable.** The counting list and the verdict rule are published; anyone can
   re-run the numbers by hand.
@@ -113,11 +130,11 @@ second for 17 messages.
   payloads, instruction smuggling in comments, multi-turn build-ups, spoofed system
   blocks, split payloads, mixed-language tricks, fake clearance claims, data-exfiltration
   pairing, embedded tool calls) a naive passive-only check caught the intended trick
-  **0/10**; Royle Guard's rule set caught **10/10**.
+  **0/10**; RoyleGuard's rule set caught **10/10**.
 - **Fast.** ~60 seconds per 1,000 messages on one CPU core — cheap enough to sit in a
   send path.
 
-## Run it
+### Run it
 
 ```bash
 python3 engine.py --demo                 # three examples, JSON readings
@@ -130,7 +147,7 @@ python3 tests/crosscheck.py texts.jsonl  # Python vs browser engine, byte-for-by
 Open `index.html` (or the live site) for the plain-language version — `engine.js` is a
 faithful port of `engine.py`, and `tests/crosscheck.py` proves they agree (277/277).
 
-## Where it is meant to run
+### Where it is meant to run
 
 - **FFM Coach** — check a coach reply before it is sent; if the actor was dropped or the
   jargon crept in, say so and restore it. Milliseconds; it fits the hot path.
@@ -144,8 +161,12 @@ One code path, one test suite, one set of calibration anchors across all three.
 
 ## Repository
 
-- `engine.py` / `engine.js` — the counting engine (Python + browser)
-- `index.html` — the plain-language site (GitHub Pages)
+- `blue/` — Blue RoyleGuard: floor, packs, guard, locks, budget, watch, Clef 2 bridge, CLI
+- `red/` — Red RoyleGuard: eval runner, canaries, hygiene, scenarios, sandbox, CLI
+- `worker/` — the Worker behind guard.openroyleal.com (`/api/health`, `/api/blue/check`, `/api/blue/redact`, `/api/red/grade`, `/api/rules`)
+- `engine.py` / `engine.js` — the claims engine (Python + browser)
+- `index.html` — the public site and live auditor
+- `docs/` — [Clef 2](docs/CLEF.md), [packs](docs/PACKS.md), [watch](docs/WATCH.md), [wiring](docs/WIRING.md), [security map](docs/SECURITY-MAP.md)
 - `tests/` — calibration anchors, self-check, Python↔browser cross-check
 - `examples/` — bundled messages (plain, persuasive, neutral-sounding, injected)
 - `video/` — the walkthrough video and the script that renders it
@@ -153,11 +174,18 @@ One code path, one test suite, one set of calibration anchors across all three.
 
 ## Security map
 
-What Royle Guard protects against — **LLM01 prompt injection**, **LLM02 sensitive details in
+What RoyleGuard protects against — **LLM01 prompt injection**, **LLM02 sensitive details in
 the reply**, **LLM09 misinformation by framing** — with concrete examples of what it catches,
 plus a *Pairs well with* table naming the complementary control for the remaining OWASP LLM
 risks, NIST AI RMF and Google SAIF fit, and the Cloudflare AI Gateway integration point:
 [docs/SECURITY-MAP.md](docs/SECURITY-MAP.md).
+
+## Honest limits
+
+Blue is a guardrail for cooperative-but-fallible agents, not a sandbox: it reads command strings and cannot see what a script
+does once started. The injection detector is a tripwire; the defence is that the actions an obedient agent would take still get
+blocked. The claims auditor reads text, not artifacts: it cannot see that a test actually ran. Red proves the rules hold; it
+does not prove the system is safe.
 
 ## What ships here
 

@@ -1,4 +1,4 @@
-// Royle Guard Worker: static site + a small API.
+// RoyleGuard Worker: static site + a small API.
 //   /api/health        public     what is running, nothing sensitive
 //   /api/blue/check    bearer     floor + packs + Clef 2 + rules from Agent Memory
 //   /api/blue/redact   bearer     mask secrets in text

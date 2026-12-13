@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the Royle Guard walkthrough video (slow screen walkthrough, CPU only).
+"""Render the RoyleGuard walkthrough video (slow screen walkthrough, CPU only).
 
 Run:  python3 video/build_walkthrough.py /tmp/rgshots2
       -> video/demo.mp4   (site + repo screens, prompt held on every screen)
@@ -79,7 +79,7 @@ def card(title, sub, out_path, accent=BLUE):
 def main():
     shots = sys.argv[1] if len(sys.argv) > 1 else "/tmp/rgshots2"
     scenes = [
-        (os.path.join(shots, "_title.png"), "Royle Guard — a slow walkthrough of the product", 8),
+        (os.path.join(shots, "_title.png"), "RoyleGuard — a slow walkthrough of the product", 8),
         (os.path.join(shots, "s1-hero.png"),
          "1 — Open guard.openroyleal.com. Paste a message, or tap one of the examples.", 14),
         (os.path.join(shots, "s2-result.png"),
@@ -91,13 +91,13 @@ def main():
         (os.path.join(shots, "s5-footer.png"),
          "5 — Results, and where it fits: NIST AI RMF, Google SAIF, Cloudflare AI Gateway.", 12),
         (os.path.join(shots, "s6-repo.png"),
-         "6 — The code lives at github.com/OpenRoyleAl/royle-guard.", 14),
+         "6 — The code lives at github.com/OpenRoyleAl/RoyleGuard.", 14),
         (os.path.join(shots, "_end.png"),
-         "Same message, same numbers, every time — Royle Guard, an OpenRoyleAl product.", 10),
+         "Same message, same numbers, every time — RoyleGuard, an OpenRoyleAl product.", 10),
     ]
-    card("Royle Guard", "Paste a message. See what it is hiding — in plain words.",
+    card("RoyleGuard", "Paste a message. See what it is hiding — in plain words.",
          os.path.join(shots, "_title.png"))
-    card("Thank you for watching", "Royle Guard — an OpenRoyleAl product. Same message, same numbers.",
+    card("Thank you for watching", "RoyleGuard — an OpenRoyleAl product. Same message, same numbers.",
          os.path.join(shots, "_end.png"), accent=(15, 123, 82))
 
     frames = []

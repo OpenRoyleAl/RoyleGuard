@@ -1,4 +1,4 @@
-/* Royle Guard — OpenRoyleAl family styles.
+/* RoyleGuard — OpenRoyleAl family styles.
    Shared tokens with oral.openroyleal.com: Outfit, ink/paper on near-black, gold accent. */
 :root {
   --bg: #070708;
@@ -117,6 +117,22 @@ th { font-weight: 500; color: var(--muted); }
 
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
 @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } }
+
+.layers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 26px; }
+@media (max-width: 820px) { .layers { grid-template-columns: 1fr; } }
+.layer { margin: 0; border-top-width: 2px; }
+.layer.blue { border-top-color: #6f9bff; }
+.layer.red { border-top-color: #d06b6b; }
+.layer.private { border-top-color: var(--gold); }
+.layer-tag { color: var(--muted); font-size: 12px; font-weight: 500;
+            letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 4px; }
+.layer h3 { font-size: 1.25rem; margin-bottom: 8px; }
+
+pre { background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+      padding: 14px; overflow-x: auto; margin-top: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9rem; line-height: 1.5; color: var(--ink); }
+pre code { border: 0; padding: 0; background: transparent; font-size: inherit; }
 
 .steps { counter-reset: s; padding: 0; list-style: none; margin-top: 12px; }
 .steps li { counter-increment: s; padding: 12px 0 12px 46px; position: relative;

@@ -1,6 +1,6 @@
 # Clef 2 and Agent Memory
 
-Royle Guard's semantic layer. Everything here is optional and additive: without it Blue is the same deterministic gate.
+RoyleGuard's semantic layer. Everything here is optional and additive: without it Blue is the same deterministic gate.
 
 ## Why a model at all
 

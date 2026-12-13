@@ -118,7 +118,7 @@ export function hitsFromAnswers(answers, byId) {
 }
 
 /**
- * Failure policy (Hans, 2026-12-12): the floor always fails closed. If Clef or memory is
+ * Failure policy (2026-12-12): the floor always fails closed. If Clef or memory is
  * unavailable, low-risk actions fail OPEN and anything that changes something gates for review.
  */
 export function degradedHit(action, reason) {
