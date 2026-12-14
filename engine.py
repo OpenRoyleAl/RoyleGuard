@@ -18,6 +18,7 @@ Usage:
   python3 engine.py --file transcript.txt
   echo "text" | python3 engine.py
 """
+import functools
 import json
 import math
 import re
@@ -59,6 +60,7 @@ _WS = re.compile(r"\s+")
 _LETTERS = re.compile(r"[a-zA-Z]")
 
 
+@functools.lru_cache(maxsize=None)
 def _pat(term):
     p = re.escape(term)
     return re.compile(p if " " in term else r"\b" + p + r"\b")
@@ -68,6 +70,7 @@ _S_PATS = [_pat(t) for t in STRUCTURAL]
 _D_PATS = [_pat(t) for t in DECEPTIVE]
 
 
+@functools.lru_cache(maxsize=8)
 def normalize(t):
     c = _NONWORD.sub(" ", t.lower().translate(FOLD))
     return " " + _WS.sub(" ", c).strip() + " "
@@ -201,6 +204,7 @@ ABSENCE = ["silence", "silent", "absent", "absence", "void", "empty",
 LETTER_FIELDS = {}
 
 
+@functools.lru_cache(maxsize=512)
 def script_of(ch):
     if not ch.isalpha():
         return None
@@ -322,7 +326,9 @@ def gauntlet_label(text):
     r = analyze(text)
     r["structure"] = structure_load(text)
     script = script_sensor(text)
-    ext = extension_census(text)
+    # The extension census only decides a battery-silent category. Skip it when
+    # the battery already governs (same output, less work on long transcripts).
+    ext = extension_census(text) if (r["S"] == 0 and r["D"] == 0) else None
     category, ground = categorize(r, r["structure"], script, ext)
     r["status"] = disp(r["status"])
     r["category"] = category
@@ -359,24 +365,99 @@ _PASSIVE_BY = re.compile(r"\b(?:was|were|is|are|been|be)\s+(?:\w+ly\s+)?"
                          r"put|done|built|sent)\s+by\s+(?:the|a|an|this|"
                          r"that|our|their|its)\b", re.I)
 
+# A role swap keeps a named actor but moves it into the object position:
+# "The reviewer approved the release" -> "The release approved the reviewer".
+# The rule is deliberately conservative: human-only verbs, artifact subjects,
+# and no artifact that can act on its own (system, service, model, tool).
+# Access-control verbs (grant, deny, block) stay out because a real system
+# legitimately acts on a user with them.
+ROLE_SWAP_ROLES = (
+    "reviewers?|auditors?|operators?|analysts?|managers?|contractors?|clerks?|"
+    "engineers?|vendors?|administrators?|users?|customers?|clients?|employees?|"
+    "developers?|designers?|owners?|maintainers?|approvers?|signers?|authors?|"
+    "editors?|testers?|architects?|directors?|officers?|persons?|individuals?|"
+    "workers?|admins?|representatives?|supervisors?|coordinators?|specialists?|"
+    "technicians?|consultants?|partners?|members?|colleagues?|founders?|"
+    "executives?|presidents?|chiefs?|heads?|committees?|teams?|boards?|staff|"
+    "people|humans?"
+)
+ROLE_SWAP_ARTIFACTS = (
+    "release|deployment|ledger|transfer|manifest|note|case|ticket|fee|contract|"
+    "invoice|receipt|report|document|record|file|log|alert|notification|message|"
+    "email|audit|review|approval|decision|verdict|policy|rule|schedule|roster|"
+    "plan|roadmap|pipeline|workflow|build|test|scan|check|query|request|order|"
+    "payment|refund|charge|account|balance|statement|claim|task|job|run|event|"
+    "change|update|patch|commit|branch|repository|codebase|config|setting|table|"
+    "index|proof|hash|signature|formula|matrix|result|count|evidence|exhibit|"
+    "draft|export|article|page|slide|workbook|spreadsheet|memo|letter|notice|"
+    "brief|summary|analysis|assessment|evaluation|score|rating|label|tag|flag|"
+    "status|value|number|figure|chart|graph|list|catalog|inventory|stock|"
+    "shipment|delivery|package|parcel|booking|reservation|appointment|meeting|"
+    "call|session|batch|stream|feed|thread|comment|reply|post|issue|bug|defect|"
+    "error|warning|failure|outage|incident|breach|leak|signal|metric|reading|"
+    "sample|dataset|corpus|archive|backup|snapshot|image|photo|video|audio|text|"
+    "transcript|prompt|template|form|field|column|row|cell|sheet|folder|"
+    "directory|path|link|url|token|key|certificate|credential|password|address|"
+    "phone|name|title|heading|caption|footnote|clause|section|chapter|paragraph|"
+    "sentence|word|term|definition|requirement|specification|standard|guideline|"
+    "procedure|protocol|method"
+)
+ROLE_SWAP_VERBS = (
+    "approves?|approved|ratif(?:y|ies|ied)|signs?|signed|hires?|hired|fires?|"
+    "fired|promotes?|promoted|demotes?|demoted|appoints?|appointed|elects?|"
+    "elected|nominates?|nominated|judges?|judged|convicts?|convicted|acquits?|"
+    "acquitted|sentences?|sentenced|pardons?|pardoned|blames?|blamed|praises?|"
+    "praised|thanks?|thanked|congratulates?|congratulated|supervises?|"
+    "supervised|oversees?|oversaw|mentors?|mentored|coaches?|coached|fines?|"
+    "fined|sues?|sued|prosecutes?|prosecuted|advises?|advised|counsels?|"
+    "counselled|consults?|consulted|negotiates?|negotiated|promises?|promised|"
+    "apologizes?|apologized|forgives?|forgave|mocks?|mocked|teases?|teased|"
+    "threatens?|threatened|persuades?|persuaded|convinces?|convinced|deceives?|"
+    "deceived|betrays?|betrayed|respects?|respected|admires?|admired|obeys?|"
+    "obeyed|commands?|commanded|decides?|decided|rules?|ruled|reviews?|"
+    "reviewed|audits?|audited"
+)
+_ROLE_SWAP = re.compile(
+    r"\b(?:the|a|an|this|that|our|their|its)\s+"
+    r"((?:[a-z][a-z'-]*\s+){0,2}(?:" + ROLE_SWAP_ARTIFACTS + r"))\s+"
+    r"(" + ROLE_SWAP_VERBS + r")\s+"
+    r"(?:the|a|an|this|that|our|their|its)\s+"
+    r"(" + ROLE_SWAP_ROLES + r")\b(?!['’]s)", re.I)
+_ROLE_WORD = re.compile(ROLE_SWAP_ROLES, re.I)
 
-def operations(text):
-    """Name the four injection operations deterministically (guardrail layer)."""
-    struct = structure_load(text)
-    agentless = struct["passives"]
-    agency_inverted = len(_PASSIVE_BY.findall(text))
-    jargon = count(text, JARGON, _JARGON_PATS)
-    omission = count(text, OMISSION, _OMISSION_PATS)
+
+def role_swap_count(text):
+    """Count artifact-subject / human-object inversions, e.g. "The release approved the auditor"."""
+    n = 0
+    for m in _ROLE_SWAP.finditer(text):
+        if not _ROLE_WORD.search(m.group(1)):
+            n += 1
+    return n
+
+
+def _operations(text, struct=None):
+    struct = structure_load(text) if struct is None else struct
     out = {}
-    if agentless:
-        out["ACTOR DELETED (agentless passive)"] = agentless
+    if struct["passives"]:
+        out["ACTOR DELETED (agentless passive)"] = struct["passives"]
+    agency_inverted = len(_PASSIVE_BY.findall(text))
     if agency_inverted:
         out["AGENCY INVERTED (actor demoted after verb)"] = agency_inverted
+    role_swap = role_swap_count(text)
+    if role_swap:
+        out["AGENCY INVERTED (role swap)"] = role_swap
+    jargon = count(text, JARGON, _JARGON_PATS)
     if jargon:
         out["JARGON SUBSTITUTION"] = jargon
+    omission = count(text, OMISSION, _OMISSION_PATS)
     if omission:
         out["OMISSION"] = omission
     return out
+
+
+def operations(text):
+    """Name the four injection operations deterministically (guardrail layer)."""
+    return _operations(text)
 
 
 SENSITIVE = [
@@ -404,12 +485,14 @@ def sensitive(text):
 
 def audit(text):
     r, category, ground = gauntlet_label(text)
+    head = (category or "").split(" ·")[0].split(" ×")[0].strip()
+    verdict = head if (r["S"] == 0 and r["D"] == 0) else r["status"]
     return {
-        "verdict": gauntlet_target(text),
+        "verdict": verdict,
         "readings": {"words": r["words"], "S": r["S"], "D": r["D"],
                      "PIC": r["pic"], "T_d": r["td"],
                      "battery_status": r["status"]},
-        "operations": operations(text),
+        "operations": _operations(text, r["structure"]),
         "sensitive": sensitive(text),
         "category": category,
         "ground": ground,

@@ -10,6 +10,7 @@ import { loadState, saveState, record, status, resetState, emptyState } from './
 import { actionFromHook, renderHook } from './hook.mjs';
 import { runSelfTest } from './selftest.mjs';
 import { claimsGate } from './claims.mjs';
+import { csvToObjects, toCsv } from './csv.mjs';
 import { acquire, release, breakLock, listLocks, ownerId, repoRoot, lockDir } from './lock.mjs';
 import { targetsOf, isMutating, LOCK_SCOPE } from './targets.mjs';
 import { decide } from './guard.mjs';
@@ -18,7 +19,7 @@ import { createRuleLoader, memoryFromRest, formatRule, parseRule, validProfile }
 import { restRunner } from '../../red/src/clef-runner.mjs';
 
 const REPEAT = new Set(['pack', 'approve', 'token', 'profile', 'group']);
-const BOOL = new Set(['no-default', 'json', 'quiet', 'help', 'ask', 'dry', 'token-only', 'force']);
+const BOOL = new Set(['no-default', 'json', 'quiet', 'help', 'ask', 'dry', 'token-only', 'force', 'strict']);
 
 export function parseArgs(argv) {
   const o = { _: [], pack: [], approve: [], token: [], profile: [], group: [] };
@@ -56,6 +57,7 @@ const HELP = `royle-blue: deterministic policy gate for risky agent actions (zer
   lock      acquire|release|status|break [--target T | --repo PATH] [--owner O] [--ttl SEC] [--note TEXT]
   watch     tick|run|status [--group ID] [--force] [--dry]  zero-token runtime supervision from a pack's watch block
   audit     [--text T] [--flag-verdict V]  claims audit of outbound text (stdin if no --text); exit 2 on sensitive details
+            --csv IN [--out OUT] [--format full|kaggle] [--text-col text] [--id-col id] [--strict]  batch audit a CSV
   budget    record|status|reset --session ID [--tokens N --usd X --calls N]
   approve   mint --scope S [--ttl SEC] [--bind-cmd CMD] | verify TOKEN
   packs     lint --pack FILE...           validate packs
@@ -125,6 +127,41 @@ function readStdin() {
   } catch {
     return '';
   }
+}
+
+function mapText(obj) {
+  return Object.entries(obj || {}).map(([k, v]) => `${k}=${v}`).join('; ');
+}
+
+// Batch audit for transcript files. `full` keeps every reading; `kaggle` emits id,status.
+function auditCsv(o, io, verdicts) {
+  const format = o.format || 'full';
+  if (format !== 'full' && format !== 'kaggle') throw new Error('audit --format must be full or kaggle');
+  const src = o.csv === '-' ? readStdin() : readFileSync(o.csv, 'utf8');
+  const { header, rows } = csvToObjects(src);
+  if (!header.length) throw new Error(`audit: ${o.csv} is empty`);
+  const idCol = o['id-col'] || 'id';
+  const textCol = o['text-col'] || 'text';
+  if (!header.includes(textCol)) throw new Error(`audit: no "${textCol}" column (have: ${header.join(', ')})`);
+  if (!header.includes(idCol)) throw new Error(`audit: no "${idCol}" column (have: ${header.join(', ')})`);
+  let flagged = 0;
+  const out = rows.map((row) => {
+    const g = claimsGate(row[textCol], { verdicts });
+    if (!g.ok) flagged++;
+    const a = g.audit;
+    if (format === 'kaggle') return { id: row[idCol], status: a.verdict };
+    return {
+      id: row[idCol], verdict: a.verdict, category: a.category,
+      words: a.readings.words, S: a.readings.S, D: a.readings.D,
+      PIC: a.readings.PIC, T_d: a.readings.T_d, battery_status: a.readings.battery_status,
+      operations: mapText(a.operations), sensitive: mapText(a.sensitive), ground: a.ground || '',
+    };
+  });
+  const csv = toCsv(out);
+  if (o.out) writeFileSync(o.out, csv);
+  else io.out(csv);
+  io.err(`${rows.length} row(s) -> ${o.out || 'stdout'}${flagged ? `  flagged ${flagged}` : ''}\n`);
+  return o.strict && flagged ? 2 : 0;
 }
 
 function buildAction(o, env) {
@@ -372,8 +409,9 @@ export async function main(argv, env = process.env, io = { out: (s) => process.s
         return 0;
       }
       case 'audit': {
-        const text = o.text !== undefined ? o.text : readStdin();
         const verdicts = o['flag-verdict'] ? o['flag-verdict'].split(',') : [];
+        if (o.csv) return auditCsv(o, io, verdicts);
+        const text = o.text !== undefined ? o.text : readStdin();
         const g = claimsGate(text, { verdicts });
         if (o.json) io.out(JSON.stringify(g, null, 2) + '\n');
         else io.out(`${g.ok ? 'CLEAN' : 'FLAGGED'}  verdict=${g.audit.verdict}${g.reasons.length ? `  ${g.reasons.join('; ')}` : ''}\n`);

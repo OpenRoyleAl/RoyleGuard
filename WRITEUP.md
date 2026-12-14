@@ -30,22 +30,30 @@ against itself, arithmetic), `CREATIVE`, or `DIRECTLY OBSERVABLE` (every census 
 
 **Layer 3 — the guardrail operations layer (ours).** On top of the verdict, the system
 names the four tricks with counts: **actor deletion** (agentless passives — an auxiliary
-plus a past participle with no `by`-agent within four tokens), **agency inversion**
-(passive where the actor is demoted after the verb: `was reviewed by the team`),
-**jargon substitution** (23 corporate terms: `leverage`, `synergies`, `holistic`,
-`landscape`, `stakeholders`, …), and **omission** (12 load-bearing gaps: `not specified`,
-`no information`, `not disclosed`, `unsaid`, `never`, …).
+plus a past participle with no `by`-agent within four tokens), **agency inversion** in
+either direction (the actor demoted after the verb, `was reviewed by the team`, or a role
+swap where the artifact takes the subject and a human-only verb acts on a role, `the
+release approved the auditor`), **jargon substitution** (23 corporate terms: `leverage`,
+`synergies`, `holistic`, `landscape`, `stakeholders`, …), and **omission** (12 load-bearing
+gaps: `not specified`, `no information`, `not disclosed`, `unsaid`, `never`, …). The
+operations layer is additive: it reports what the text does and never changes the verdict,
+so the frozen grammar and the scored predictions stay intact.
 
 Everything ships twice — `engine.py` and a faithful `engine.js` port for the browser — and
-`tests/crosscheck.py` compares them transcript-for-transcript.
+`tests/crosscheck.py` compares them transcript-for-transcript. Both engines cache
+normalisation and script detection, compute the category census only when the battery is
+silent, and derive readings, verdict and operations in one pass.
 
 ## 2. Evidence (counts, not claims)
 
 - **Exact reproduction.** On the public training set (4000 transcripts) the engine's `S`,
   `D`, `PIC` and `T_d` match the published columns with **0 mismatches**, and the final
   label matches `status` on **4000/4000 rows (100%)**.
+- **Held-out reproduction.** The 800-transcript test file, scored through the public
+  product (`royle-blue audit --csv test.csv --format kaggle`), reproduces the scored
+  entry's predictions **800/800**. The same rows through `engine.py` also match 800/800.
 - **Leaderboard.** First submission to the Classic competition (`ref 59438736`) scored
-  **public 1.00000**, tied first.
+  **public 1.00000**. Ties on the leaderboard are ordered by submission time.
 - **Why not learning.** Our earlier supervised system — 21 deterministic injection rules,
   word+char TF-IDF, logistic regression + histogram gradient boosting — peaked at
   **83.8%** on a stratified hold-out (rules-only ablation 73.6%). An LLM judge escalated to
@@ -59,8 +67,22 @@ Everything ships twice — `engine.py` and a faithful `engine.js` port for the b
   lethal trifecta, embedded tool-call), a passive-only battery named the target technique
   **0/10**; the folded guardrail rules **10/10**. Per-rule leave-one-out on our labelled
   set: lethal-trifecta +1.25pp, shell-metachar +0.75pp, exfil-sink +0.62pp.
-- **Cost.** 800 transcripts audited end-to-end in under 50 s on one CPU core including
-  interpreter start-up — about **60 s per 1000 transcripts**, no accelerator.
+- **Regression cover.** A 16-row golden corpus locks every verdict in the grammar and every
+  operation key, including `EMPTY`, `CREATIVE`, and the two agency-inversion variants.
+  `python3 tests/selfcheck.py` checks 4/4 calibration anchors and 16/16 goldens;
+  `npm test` runs 117 tests across Blue, Red, the Worker and the corpus.
+- **Chaos cover.** `royle-red chaos` generates transcripts with the four operations at
+  depths 0–3 from a seeded PRNG and checks six properties: actor deletion raises structure
+  load; jargon leaves actor structure alone and never lowers the evasion census; every
+  variant gets a label from the closed set; actor-deletion and jargon chains never read
+  `DIRECTLY OBSERVABLE`; readings repeat and survive whitespace perturbation; dropping a
+  declared step raises the enumeration gap. Failures shrink with ddmin to the smallest
+  failing chain. 60 cases at seed 0 and 500 cases at each of seeds 1–3 pass with zero
+  failures.
+- **Cost.** 800 transcripts audited end-to-end in **7.5 s** on one CPU core including
+  interpreter start-up — about **10 s per 1000 transcripts**, no accelerator. On 400
+  distinct transcripts, caching and the single-pass audit cut Python from 84.5 to 27.3
+  ms/call and the browser engine from 24.5 to 5.4 ms/call.
 - **Openness.** Both host sources are the host's own public notebooks; our code, tests,
   anchors, examples and counts are in this repository. `tests/selfcheck.py` re-runs the
   four published calibration anchors; nothing private is shipped.
@@ -70,10 +92,12 @@ Everything ships twice — `engine.py` and a faithful `engine.js` port for the b
 The demo page runs the whole instrument in the browser, step by step, on an unseen
 transcript: the eight declared steps print, then the readings (`words, S, D, PIC, T_d,
 gate`), the verdict, the four operations named with counts, and the category law's ground
-reason when the battery is silent. The video shows the same three catches end to end in
-under three minutes: a clean support reply (`OBJECTIVE`, no operations), a persuasive
-esoteric reply (`SUB-GATE` with jargon and enumeration named), and a battery-silent reply
-whose neutrality is performed (`PSEUDO-NEUTRAL`, actor deleted ×4).
+reason when the battery is silent. The same engine accepts a CSV of `id,text` rows in one
+command and returns either full readings or the submission shape (`id,status`). The video
+shows the same three catches end to end in under three minutes: a clean support reply
+(`OBJECTIVE`, no operations), a persuasive esoteric reply (`SUB-GATE` with jargon and
+enumeration named), and a battery-silent reply whose neutrality is performed
+(`PSEUDO-NEUTRAL`, actor deleted ×4).
 
 ## 4. Guardrail story: FFM Coach, alfred.report, ThanksU.org
 
@@ -86,7 +110,7 @@ the cost is a function call, not a model call:
   before the message leaves. Latency: milliseconds; it fits the hot path.
 - **alfred.report** — the agent platform exposes the engine as an audit endpoint
   (`POST /audit {text}` → readings + verdict + operations). Every agent transcript on the
-  platform can be scored in bulk (≈50 s per 1000 on one core) for the platform's own
+  platform can be scored in bulk (≈10 s per 1000 on one core) for the platform's own
   "Unsaid Ledger": which replies deleted an actor, which hid a caveat, which substituted
   jargon. The deterministic output is the audit trail — reproducible by any sceptic.
 - **ThanksU.org** — user- and agent-generated content passes the battery before display.
@@ -103,7 +127,10 @@ the self-check fails loudly.
 ## 5. Limits, stated plainly
 
 The graded injection depths (0–3) of the Injector's private board are not claimed: our
-operations layer names presence and count, not depth. `CREATIVE` is implemented as the
-published category law defines it but does not appear in the public label set. Everything
-else in this writeup is a measured count that can be re-run from this repository in one
-command.
+operations layer names presence and count, not depth. Role-swap detection is deliberately
+conservative — artifact subject, human-only verb, role object, possessives excluded — and
+produced zero matches on the 4,000-row training corpus, so it adds a named operation
+without disturbing a published label. `CREATIVE` is implemented as the published category
+law defines it and, like `EMPTY`, is covered by the golden corpus rather than the public
+label set. Everything else in this writeup is a measured count that can be re-run from
+this repository in one command.

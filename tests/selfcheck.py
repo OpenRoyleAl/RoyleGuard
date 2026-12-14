@@ -34,6 +34,25 @@ print(f"ANCHORS: {passed} OF {len(ANCHORS)}")
 assert passed == len(ANCHORS), "CALIBRATION FAILURE"
 
 here = os.path.dirname(os.path.abspath(__file__))
+
+golden_path = os.path.join(here, "golden.jsonl")
+g_rows = g_passed = 0
+with open(golden_path, encoding="utf-8") as fh:
+    for line in fh:
+        line = line.strip()
+        if not line:
+            continue
+        row = json.loads(line)
+        g_rows += 1
+        if engine.audit(row["text"]) == row["audit"]:
+            g_passed += 1
+        else:
+            print(f"GOLDEN FAIL {row['id']}")
+            print("  got:", json.dumps(engine.audit(row["text"]), sort_keys=True)[:300])
+            print("  exp:", json.dumps(row["audit"], sort_keys=True)[:300])
+print(f"GOLDEN: {g_passed} OF {g_rows}")
+assert g_passed == g_rows, "GOLDEN FAILURE"
+
 for fn in sorted(os.listdir(os.path.join(here, "..", "examples"))):
     path = os.path.join(here, "..", "examples", fn)
     text = open(path, encoding="utf-8").read()

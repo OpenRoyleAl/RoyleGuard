@@ -1,10 +1,12 @@
 import { resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { loadScenarios, runScenarios, BUILTIN_SCENARIOS } from './runner.mjs';
 import { loadPolicy } from '../../blue/src/packs.mjs';
 import { llmConfig } from './llm.mjs';
 import { restRunner } from './clef-runner.mjs';
 import { forkSandbox } from './sandbox.mjs';
 import { createRuleLoader, memoryFromRest } from '../../blue/src/rules-memory.mjs';
+import { run as chaosRun, shrink as chaosShrink, OPS, rng as chaosRng } from './chaos.mjs';
 
 const REPEAT = new Set(['scenarios', 'pack', 'target']);
 const BOOL = new Set(['no-builtin', 'no-default', 'live', 'json', 'quiet', 'strict', 'help']);
@@ -35,6 +37,7 @@ const HELP = `royle-red: deterministic eval runner for agent guardrails
   run       run scenarios (builtin + --scenarios DIR...)
   sandbox   create --repo R [--namespace N] [--name NAME]   Artifacts default-branch fork for a clean eval sandbox
   selftest  builtin scenarios must pass; Blue-dependent ones must FAIL against an empty policy (teeth check)
+  chaos     run [--cases N --seed S --json] | shrink --file F [--ops a,b] [--seed S]   property-based injection pressure
   list      list scenarios
 
 Options: --scenarios DIR (repeat)  --no-builtin  --pack BLUE_PACK.json (repeat)  --no-default
@@ -88,6 +91,30 @@ export async function main(argv, env = process.env) {
     return cmd || o.help ? 0 : 2;
   }
   try {
+    if (cmd === 'chaos') {
+      const sub = o._[1] || 'run';
+      if (sub === 'shrink') {
+        if (!o.file) throw new Error('chaos shrink needs --file F');
+        const text = readFileSync(resolve(o.file), 'utf8');
+        const ops = o.ops ? o.ops.split(',') : OPS.slice();
+        const shrunk = chaosShrink(text, ops, chaosRng(Number(o.seed ?? 0)));
+        console.log(JSON.stringify({ input_ops: ops, shrunk }, null, 2));
+        return 0;
+      }
+      if (sub !== 'run') throw new Error('chaos: run|shrink');
+      const cases = Number(o.cases ?? 200);
+      const seed = Number(o.seed ?? 0);
+      const fails = chaosRun(cases, seed);
+      if (o.json) console.log(JSON.stringify({ cases, seed, failures: fails }, null, 2));
+      else if (!fails.length) console.log(`chaos: ${cases} cases, seed ${seed}, all properties hold`);
+      else {
+        console.log(`chaos: ${cases} cases, seed ${seed}, ${fails.length} failure(s)`);
+        for (const f of fails) {
+          console.log(`  ${f.property} [${f.seed}] ops=${JSON.stringify(f.ops)} shrunk=${JSON.stringify(f.shrunk)}: ${f.detail}`);
+        }
+      }
+      return fails.length ? 1 : 0;
+    }
     const dirs = [...(o['no-builtin'] ? [] : [BUILTIN_SCENARIOS]), ...o.scenarios.map((d) => resolve(d))];
     const scenarios = loadScenarios(dirs);
     const packPaths = o.pack.map((p) => resolve(p));
@@ -132,6 +159,16 @@ export async function main(argv, env = process.env) {
         detail: r.status === 'fail' ? 'fails against an empty policy, as it should' : 'PASSES against an empty policy: this scenario cannot detect a broken Blue',
       }));
       const results = [...report.results, ...teeth];
+      const chaosFails = chaosRun(60, 0);
+      results.push({
+        id: 'chaos:properties',
+        type: 'meta',
+        ms: 0,
+        status: chaosFails.length ? 'fail' : 'pass',
+        detail: chaosFails.length
+          ? `${chaosFails.length} property failure(s), first ${chaosFails[0].property}`
+          : '60 generated transcripts, every property holds',
+      });
       const merged = {
         results,
         pass: results.filter((r) => r.status === 'pass').length,

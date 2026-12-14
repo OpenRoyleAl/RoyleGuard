@@ -19,7 +19,7 @@ export function loadClaimsEngine() {
 export function auditText(text) {
   const e = loadClaimsEngine();
   const r = e.audit(String(text ?? ''));
-  return { verdict: r.verdict, category: r.category, operations: r.operations, sensitive: r.sensitive, readings: r.readings };
+  return { verdict: r.verdict, category: r.category, ground: r.ground, operations: r.operations, sensitive: r.sensitive, readings: r.readings };
 }
 
 /**

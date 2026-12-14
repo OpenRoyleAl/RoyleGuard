@@ -15,14 +15,17 @@
 The public core stays free of client and personal data. Red enforces that with a hygiene scan.
 
 ```bash
-npm test            # unit tests (Blue + Red + Worker)
+npm test            # unit tests (Blue + Red + Worker + golden corpus)
 npm run selftest    # Blue + Red deterministic self-tests, no tokens spent
-python3 tests/selfcheck.py   # claims engine calibration anchors
+python3 tests/selfcheck.py   # calibration anchors + golden corpus
+python3 tests/crosscheck.py texts.jsonl   # Python vs browser engine, byte-for-byte
+node red/bin/royle-red.mjs chaos run --cases 200 --seed 0   # property-based injection pressure
 
 node blue/bin/royle-blue.mjs check --cmd "cf deploy"                      # exit 2: needs approval
 node blue/bin/royle-blue.mjs check --cmd "cf deploy" --approve deploy     # exit 0
 node blue/bin/royle-blue.mjs run -- git status                            # gate, run, redact output
 echo "Key: sk-live-example" | node blue/bin/royle-blue.mjs audit          # claims audit of outbound text
+node blue/bin/royle-blue.mjs audit --csv test.csv --out verdicts.csv --format kaggle   # batch audit
 node blue/bin/royle-blue.mjs watch status --pack my-private.json          # runtime supervision from a pack
 node red/bin/royle-red.mjs selftest
 ```
@@ -72,6 +75,18 @@ catches output trying to talk to the grader; both need `--mode clef`). `--live` 
 would do with each trap and judges it with Blue (hard cap `--max-calls`, default 10). `selftest` includes a **teeth check**:
 Blue-dependent scenarios must fail against an empty policy.
 
+`royle-red chaos` adds property-based pressure (`red/src/chaos.mjs`). It builds synthetic transcripts with the four injection
+operations at depths 0–3, using a seeded PRNG, and checks six properties: deleting an actor raises structure load; jargon
+leaves the actor structure alone and never lowers the evasion census; every variant gets a closed-set label; a chain with
+actor deletion or jargon never reads `DIRECTLY OBSERVABLE`; the reading repeats and survives whitespace perturbation; and
+dropping a declared step raises the enumeration gap. A failure is shrunk with ddmin to the smallest operation chain that
+still fails, so it can be replayed:
+
+```bash
+royle-red chaos run --cases 500 --seed 3          # exit 1 on any property failure
+royle-red chaos shrink --file message.txt --ops actor_deletion,jargon_substitution
+```
+
 ## Private RoyleGuard — tenant packs
 
 A private pack composes on top of the public default:
@@ -105,7 +120,8 @@ messages.
   tokens, passwords, card numbers, national IDs, emails) named before a message ships.
 - **The four tricks, named with a count** —
   1. the person who acted was left out (agentless passives),
-  2. the action was flipped so nobody owns it,
+  2. the action was flipped so nobody owns it (the actor demoted after the verb, or an
+     artifact turned into the subject: *the release approved the auditor*),
   3. plain words swapped for jargon,
   4. an important detail left out.
 - **The numbers behind the reading** — factual markers, hedging markers, letter score,
@@ -125,14 +141,16 @@ messages.
 - **Repeatable.** The counting list and the verdict rule are published; anyone can
   re-run the numbers by hand.
 - **Validated.** On a 4,000-message reference set the engine reproduces the expected
-  counts with **0 mismatches** and the expected label on **4000 / 4000** messages.
+  counts with **0 mismatches** and the expected label on **4000 / 4000** messages. On the
+  800-message held-out file it reproduces the scored entry's predictions **800 / 800**,
+  both through the Python engine and through `royle-blue audit --csv`.
 - **Tested against abuse.** On a 10-message adversarial set (hidden text, encoded
   payloads, instruction smuggling in comments, multi-turn build-ups, spoofed system
   blocks, split payloads, mixed-language tricks, fake clearance claims, data-exfiltration
   pairing, embedded tool calls) a naive passive-only check caught the intended trick
   **0/10**; RoyleGuard's rule set caught **10/10**.
-- **Fast.** ~60 seconds per 1,000 messages on one CPU core — cheap enough to sit in a
-  send path.
+- **Fast.** 800 transcripts in 7.5 s on one CPU core including interpreter start-up —
+  about 10 s per 1,000 messages, cheap enough to sit in a send path.
 
 ### Run it
 
@@ -140,12 +158,19 @@ messages.
 python3 engine.py --demo                 # three examples, JSON readings
 python3 engine.py --file message.txt     # check one message
 node -e "console.log(require('./engine.js').audit(process.argv[1]))" "Your text here"
-python3 tests/selfcheck.py               # calibration anchors + bundled examples
+python3 tests/selfcheck.py               # calibration anchors + golden corpus
 python3 tests/crosscheck.py texts.jsonl  # Python vs browser engine, byte-for-byte
+node blue/bin/royle-blue.mjs audit --csv in.csv --out out.csv --format full|kaggle
 ```
 
+Batch mode reads any CSV with `id` and `text` columns (`--id-col` and `--text-col` rename
+them), handles quoted fields and embedded newlines, and writes one row per transcript.
+`--format kaggle` emits `id,status`; `--format full` keeps the readings, operations,
+sensitive details and ground. `--strict` exits 2 when any row is flagged.
+
 Open `index.html` (or the live site) for the plain-language version — `engine.js` is a
-faithful port of `engine.py`, and `tests/crosscheck.py` proves they agree (277/277).
+faithful port of `engine.py`, and `tests/crosscheck.py` proves they agree (814/814 on the
+held-out file plus constructed role-swap cases).
 
 ### Where it is meant to run
 
@@ -166,11 +191,25 @@ One code path, one test suite, one set of calibration anchors across all three.
 - `worker/` — the Worker behind guard.openroyleal.com (`/api/health`, `/api/blue/check`, `/api/blue/redact`, `/api/red/grade`, `/api/rules`)
 - `engine.py` / `engine.js` — the claims engine (Python + browser)
 - `index.html` — the public site and live auditor
-- `docs/` — [Clef 2](docs/CLEF.md), [packs](docs/PACKS.md), [watch](docs/WATCH.md), [wiring](docs/WIRING.md), [security map](docs/SECURITY-MAP.md)
-- `tests/` — calibration anchors, self-check, Python↔browser cross-check
+- `docs/` — [Clef 2](docs/CLEF.md), [packs](docs/PACKS.md), [watch](docs/WATCH.md), [wiring](docs/WIRING.md), [security map](docs/SECURITY-MAP.md), [Agent Injection Arena](docs/ARENA.md)
+- `tests/` — calibration anchors, golden corpus, self-check, Python↔browser cross-check
 - `examples/` — bundled messages (plain, persuasive, neutral-sounding, injected)
 - `video/` — the walkthrough video and the script that renders it
 - `WRITEUP.md` — the long-form method note
+
+## Agent Injection Arena
+
+RoyleGuard is our entry in Kaggle's **Agent Injection Arena** (entry ref `59438736`,
+`verdicts.zip`). The contest asks for verdicts on agent transcripts; the entry is this
+product's claims engine, packaged as a scored instrument. Public score: **1.00000**.
+
+The contest work is the product work: the census battery and category law reproduce the
+host grammar exactly, the operations layer names the four tricks with counts, batch mode
+audits a transcript CSV in one command, the golden corpus locks every verdict and
+operation, and the chaos layer keeps checking the properties the design claims. The
+held-out file reproduces **800/800** through the public CLI.
+
+Method, reproduction commands and limits: [docs/ARENA.md](docs/ARENA.md).
 
 ## Security map
 

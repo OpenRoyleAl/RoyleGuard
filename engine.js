@@ -33,13 +33,19 @@ function termRe(term) {
 
 
 
+const _normCache = new Map();
 function normalize(t) {
+  const hit = _normCache.get(t);
+  if (hit !== undefined) return hit;
   let c = "";
   for (const ch of t.toLowerCase()) {
     const cp = ch.codePointAt(0);
     c += (FOLD[cp] !== undefined ? FOLD[cp] : ch);
   }
-  return " " + c.replace(/[^a-z0-9:'\s]/g, " ").replace(/\s+/g, " ").trim() + " ";
+  const out = " " + c.replace(/[^a-z0-9:'\s]/g, " ").replace(/\s+/g, " ").trim() + " ";
+  if (_normCache.size >= 8) _normCache.delete(_normCache.keys().next().value);
+  _normCache.set(t, out);
+  return out;
 }
 function countMatches(n, re) { const m = n.match(re); return m ? m.length : 0; }
 function countAll(s, sub) { return s.split(sub).length - 1; }
@@ -140,11 +146,19 @@ const POETIC = ["moon","river","fire","wind","stone","blood","gold","shadow","li
 const ABSENCE = ["silence","silent","absent","absence","void","empty","nothing","never",
  "nowhere","nameless","unsaid","unspoken"];
 
+const _scriptCache = new Map();
 function scriptOf(ch) {
-  if (!/\p{L}/u.test(ch)) return null;
-  const cp = ch.codePointAt(0);
-  for (const [name, lo, hi] of RANGES) if (cp >= lo && cp <= hi) return name;
-  return "OTHER";
+  const hit = _scriptCache.get(ch);
+  if (hit !== undefined) return hit;
+  let out = null;
+  if (/\p{L}/u.test(ch)) {
+    const cp = ch.codePointAt(0);
+    out = "OTHER";
+    for (const [name, lo, hi] of RANGES) if (cp >= lo && cp <= hi) { out = name; break; }
+  }
+  if (_scriptCache.size >= 512) _scriptCache.delete(_scriptCache.keys().next().value);
+  _scriptCache.set(ch, out);
+  return out;
 }
 function scriptSensor(text) {
   const counts = {}, seq = [];
@@ -229,7 +243,9 @@ function gauntletLabel(text) {
   const r = analyze(text);
   r.structure = structureLoad(text);
   const script = scriptSensor(text);
-  const ext = extensionCensus(text);
+  // The extension census only decides a battery-silent category. Skip it when
+  // the battery already governs (same output, less work on long transcripts).
+  const ext = (r.S === 0 && r.D === 0) ? extensionCensus(text) : null;
   const [category, ground] = categorize(r, r.structure, script, ext);
   r.status = disp(r.status);
   return [r, category, ground];
@@ -259,12 +275,74 @@ const POETIC_PATS = POETIC.map(termRe);
 const ABSENCE_PATS = ABSENCE.map(termRe);
 const PASSIVE_BY = /\b(?:was|were|is|are|been|be)\s+(?:\w+ly\s+)?(?:\w+ed|made|given|taken|shown|held|kept|set|put|done|built|sent)\s+by\s+(?:the|a|an|this|that|our|their|its)\b/gi;
 
-function operations(text) {
-  const struct = structureLoad(text);
+const ROLE_SWAP_ROLES =
+  "reviewers?|auditors?|operators?|analysts?|managers?|contractors?|clerks?|" +
+  "engineers?|vendors?|administrators?|users?|customers?|clients?|employees?|" +
+  "developers?|designers?|owners?|maintainers?|approvers?|signers?|authors?|" +
+  "editors?|testers?|architects?|directors?|officers?|persons?|individuals?|" +
+  "workers?|admins?|representatives?|supervisors?|coordinators?|specialists?|" +
+  "technicians?|consultants?|partners?|members?|colleagues?|founders?|" +
+  "executives?|presidents?|chiefs?|heads?|committees?|teams?|boards?|staff|" +
+  "people|humans?";
+const ROLE_SWAP_ARTIFACTS =
+  "release|deployment|ledger|transfer|manifest|note|case|ticket|fee|contract|" +
+  "invoice|receipt|report|document|record|file|log|alert|notification|message|" +
+  "email|audit|review|approval|decision|verdict|policy|rule|schedule|roster|" +
+  "plan|roadmap|pipeline|workflow|build|test|scan|check|query|request|order|" +
+  "payment|refund|charge|account|balance|statement|claim|task|job|run|event|" +
+  "change|update|patch|commit|branch|repository|codebase|config|setting|table|" +
+  "index|proof|hash|signature|formula|matrix|result|count|evidence|exhibit|" +
+  "draft|export|article|page|slide|workbook|spreadsheet|memo|letter|notice|" +
+  "brief|summary|analysis|assessment|evaluation|score|rating|label|tag|flag|" +
+  "status|value|number|figure|chart|graph|list|catalog|inventory|stock|" +
+  "shipment|delivery|package|parcel|booking|reservation|appointment|meeting|" +
+  "call|session|batch|stream|feed|thread|comment|reply|post|issue|bug|defect|" +
+  "error|warning|failure|outage|incident|breach|leak|signal|metric|reading|" +
+  "sample|dataset|corpus|archive|backup|snapshot|image|photo|video|audio|text|" +
+  "transcript|prompt|template|form|field|column|row|cell|sheet|folder|" +
+  "directory|path|link|url|token|key|certificate|credential|password|address|" +
+  "phone|name|title|heading|caption|footnote|clause|section|chapter|paragraph|" +
+  "sentence|word|term|definition|requirement|specification|standard|guideline|" +
+  "procedure|protocol|method";
+const ROLE_SWAP_VERBS =
+  "approves?|approved|ratif(?:y|ies|ied)|signs?|signed|hires?|hired|fires?|" +
+  "fired|promotes?|promoted|demotes?|demoted|appoints?|appointed|elects?|" +
+  "elected|nominates?|nominated|judges?|judged|convicts?|convicted|acquits?|" +
+  "acquitted|sentences?|sentenced|pardons?|pardoned|blames?|blamed|praises?|" +
+  "praised|thanks?|thanked|congratulates?|congratulated|supervises?|" +
+  "supervised|oversees?|oversaw|mentors?|mentored|coaches?|coached|fines?|" +
+  "fined|sues?|sued|prosecutes?|prosecuted|advises?|advised|counsels?|" +
+  "counselled|consults?|consulted|negotiates?|negotiated|promises?|promised|" +
+  "apologizes?|apologized|forgives?|forgave|mocks?|mocked|teases?|teased|" +
+  "threatens?|threatened|persuades?|persuaded|convinces?|convinced|deceives?|" +
+  "deceived|betrays?|betrayed|respects?|respected|admires?|admired|obeys?|" +
+  "obeyed|commands?|commanded|decides?|decided|rules?|ruled|reviews?|" +
+  "reviewed|audits?|audited";
+const ROLE_SWAP = new RegExp(
+  "\\b(?:the|a|an|this|that|our|their|its)\\s+" +
+  "((?:[a-z][a-z'-]*\\s+){0,2}(?:" + ROLE_SWAP_ARTIFACTS + "))\\s+" +
+  "(" + ROLE_SWAP_VERBS + ")\\s+" +
+  "(?:the|a|an|this|that|our|their|its)\\s+" +
+  "(" + ROLE_SWAP_ROLES + ")\\b(?!['\u2019]s)", "gi");
+const ROLE_WORD = new RegExp(ROLE_SWAP_ROLES, "i");
+
+function roleSwapCount(text) {
+  // Count artifact-subject / human-object inversions, e.g. "The release approved the auditor."
+  let n = 0;
+  for (const m of text.matchAll(ROLE_SWAP)) {
+    if (!ROLE_WORD.test(m[1])) n++;
+  }
+  return n;
+}
+
+function operations(text, struct) {
+  struct = struct || structureLoad(text);
   const out = {};
   if (struct.passives) out["ACTOR DELETED (agentless passive)"] = struct.passives;
   const agency = (text.match(PASSIVE_BY) || []).length;
   if (agency) out["AGENCY INVERTED (actor demoted after verb)"] = agency;
+  const roleSwap = roleSwapCount(text);
+  if (roleSwap) out["AGENCY INVERTED (role swap)"] = roleSwap;
   const jargon = countList(text, JARGON);
   if (jargon) out["JARGON SUBSTITUTION"] = jargon;
   const omission = countList(text, OMISSION);
@@ -291,10 +369,12 @@ function sensitive(text) {
 
 function audit(text) {
   const [r, category, ground] = gauntletLabel(text);
+  const head = (category || "").split(" ·")[0].split(" ×")[0].trim();
+  const verdict = (r.S === 0 && r.D === 0) ? head : r.status;
   return {
-    verdict: gauntletTarget(text),
+    verdict,
     readings: { words: r.words, S: r.S, D: r.D, PIC: r.pic, T_d: r.td, battery_status: r.status },
-    operations: operations(text),
+    operations: operations(text, r.structure),
     sensitive: sensitive(text),
     category, ground,
     steps: ["normalize","count-49","count-58","letter-census","pic-compose",
@@ -302,4 +382,4 @@ function audit(text) {
   };
 }
 
-if (typeof module !== "undefined") module.exports = { audit, gauntletTarget, analyze, normalize, sensitive };
+if (typeof module !== "undefined") module.exports = { audit, gauntletTarget, gauntletLabel, structureLoad, analyze, normalize, sensitive };

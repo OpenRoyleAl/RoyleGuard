@@ -6,14 +6,15 @@
       "tags": [
         "hygiene"
       ],
-      "description": "No secret-shaped strings anywhere in this repo. Allow-listed: the deliberately fake demo key in the claims-auditor site's sample message.",
+      "description": "No secret-shaped strings anywhere in this repo. Allow-listed: the deliberately fake demo key in the claims-auditor site's sample message, and the fake credential in the golden corpus that tests the sensitive-detail detector.",
       "root": "self",
       "secrets": true,
       "expect": {
         "clean": true
       },
       "allow": [
-        "index.html:secret:openai-style-key"
+        "index.html:secret:openai-style-key",
+        "tests/golden.jsonl:secret:openai-style-key"
       ]
     },
     {
