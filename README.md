@@ -191,7 +191,7 @@ One code path, one test suite, one set of calibration anchors across all three.
 - `worker/` — the Worker behind guard.openroyleal.com (`/api/health`, `/api/blue/check`, `/api/blue/redact`, `/api/red/grade`, `/api/rules`)
 - `engine.py` / `engine.js` — the claims engine (Python + browser)
 - `index.html` — the public site and live auditor
-- `docs/` — [Clef 2](docs/CLEF.md), [packs](docs/PACKS.md), [watch](docs/WATCH.md), [wiring](docs/WIRING.md), [security map](docs/SECURITY-MAP.md), [Agent Injection Arena](docs/ARENA.md)
+- `docs/` — [architecture](docs/ARCHITECTURE.md), [Clef 2](docs/CLEF.md), [packs](docs/PACKS.md), [watch](docs/WATCH.md), [wiring](docs/WIRING.md), [security map](docs/SECURITY-MAP.md), [Agent Injection Arena](docs/ARENA.md)
 - `tests/` — calibration anchors, golden corpus, self-check, Python↔browser cross-check
 - `examples/` — bundled messages (plain, persuasive, neutral-sounding, injected)
 - `video/` — the walkthrough video and the script that renders it

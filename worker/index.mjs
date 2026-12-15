@@ -56,7 +56,34 @@ function getLoader(env) {
   return loaders.get(env.MEMORY);
 }
 const allowedProfiles = (env) => (env.ROYLE_PROFILES || DEFAULT_PROFILES.join(',')).split(',').map((s) => s.trim()).filter(Boolean);
-const runner = (env) => (env.AI ? (input) => env.AI.run(CLEF_MODEL, input) : null);
+
+// Every inference call goes through the alfred-report AI Gateway — the only place that
+// records tokens, cached tokens and cost. A direct `env.AI.run` is invisible spend, and
+// Clef 2 checks are the highest-volume, most repeatable calls we make, so they are also
+// the best cache candidates: identical action+profile checks return a cached verdict
+// (min TTL 60s). `metadata` tags the call by layer and mission so a cost line can be
+// traced back to the check that caused it.
+const GATEWAY_ID = (env) => env.ROYLE_GATEWAY_ID || 'alfred-report';
+const CACHE_TTL = (env) => Math.max(60, Number(env.ROYLE_CACHE_TTL) || 300);
+const runner = (env) =>
+  env.AI
+    ? (input, context = {}) =>
+        env.AI.run(CLEF_MODEL, input, {
+          gateway: { id: GATEWAY_ID(env), cacheTtl: CACHE_TTL(env) },
+          metadata: {
+            app: 'royle-guard',
+            layer: context.layer || 'blue',
+            ...(context.missionId ? { mission: String(context.missionId) } : {}),
+          },
+        })
+    : null;
+
+/** Bind a layer/mission to a runner without changing the runner's own signature. */
+function withContext(fn, context) {
+  if (!fn) return null;
+  const clean = { layer: context.layer, ...(context.missionId ? { missionId: String(context.missionId) } : {}) };
+  return (input) => fn(input, clean);
+}
 
 async function readJson(request) {
   const len = Number(request.headers.get('content-length') || 0);
@@ -92,7 +119,7 @@ async function route(request, env, url) {
       service: 'royle-guard',
       blue: { floor_rules: FLOOR_RULE_IDS.length, packs: policy.packs.map((p) => p.id) },
       budget: { pack: budgetPack.id, ...budgetPack.budget_policy },
-      semantic: { model: CLEF_MODEL, ai: Boolean(env.AI), memory: Boolean(env.MEMORY), profiles: allowedProfiles(env) },
+      semantic: { model: CLEF_MODEL, ai: Boolean(env.AI), gateway: env.AI ? GATEWAY_ID(env) : null, cache_ttl: CACHE_TTL(env), memory: Boolean(env.MEMORY), profiles: allowedProfiles(env) },
       auth: Boolean(env.ROYLE_API_TOKEN),
     });
   }
@@ -101,12 +128,15 @@ async function route(request, env, url) {
 
   if (path === '/api/blue/check' && request.method === 'POST') {
     const body = await readJson(request);
+    // Tag the gateway call with the mission it belongs to, so a cost line can be
+    // traced to the check that caused it. Header wins; the body is a fallback.
+    const blueRunner = withContext(runner(env), { layer: 'blue', missionId: request.headers.get('x-mission-id') || body.mission_id });
     const action = cleanAction(body.action);
     const profiles = pickProfiles(env, body.profiles);
     const images = Array.isArray(body.images) ? body.images : [];
     const result = await decide(action, {
       policy,
-      runner: runner(env),
+      runner: blueRunner,
       loader: getLoader(env),
       profiles,
       task: typeof body.task === 'string' ? body.task : null,
@@ -122,7 +152,7 @@ async function route(request, env, url) {
   }
   if (path === '/api/red/grade' && request.method === 'POST') {
     const body = await readJson(request);
-    const graded = await gradeRubric({ runner: runner(env), rubric: body.rubric, output: body.output, task: body.task, images: Array.isArray(body.images) ? body.images : [], timeoutMs: Math.min(Number(body.timeout_ms) || 4000, 15_000), redactPatterns: policy.redactPatterns });
+    const graded = await gradeRubric({ runner: withContext(runner(env), { layer: 'blue', missionId: request.headers.get('x-mission-id') || body.mission_id }), rubric: body.rubric, output: body.output, task: body.task, images: Array.isArray(body.images) ? body.images : [], timeoutMs: Math.min(Number(body.timeout_ms) || 4000, 15_000), redactPatterns: policy.redactPatterns });
     return json({ ok: graded.ok, ...graded });
   }
   if (path === '/api/rules') {

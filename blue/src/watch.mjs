@@ -94,12 +94,24 @@ function subst(value, vars) {
   return value;
 }
 
+// cron starts the watch with a minimal PATH, so actions that live in the user's
+// bin directories (herdr, royle-watch-panes.sh) would fail with ENOENT.
+function actionEnv(env = {}) {
+  const merged = { ...process.env, ...env };
+  const home = merged.HOME || homedir();
+  const parts = (merged.PATH || '/usr/local/bin:/usr/bin:/bin').split(':').filter(Boolean);
+  for (const dir of [join(home, '.local/bin'), join(home, 'bin')]) {
+    if (!parts.includes(dir)) parts.unshift(dir);
+  }
+  return { ...merged, PATH: parts.join(':') };
+}
+
 function run(spec, { timeout = 30, env = {}, cwd } = {}) {
   const opts = {
     encoding: 'utf8',
     timeout: timeout * 1000,
     cwd: expandHome(cwd),
-    env: { ...process.env, ...env },
+    env: actionEnv(env),
     maxBuffer: 4 * 1024 * 1024,
   };
   if (Array.isArray(spec)) {
@@ -231,9 +243,11 @@ function notify(cfg, text, { critical = false, dry = false } = {}) {
     logLine(cfg, `notify: ${text}`);
     return;
   }
+  // cron gives the watcher a minimal PATH; actionEnv() puts ~/.local/bin and ~/bin back so
+  // the notify command (herdr gram send) resolves instead of dying with ENOENT.
   const r = Array.isArray(cmd)
-    ? spawnSync(cmd[0], [...cmd.slice(1), text], { encoding: 'utf8', timeout: 60 * 1000 })
-    : spawnSync('/bin/bash', ['-lc', `${cmd} ${JSON.stringify(text)}`], { encoding: 'utf8', timeout: 60 * 1000 });
+    ? spawnSync(cmd[0], [...cmd.slice(1), text], { encoding: 'utf8', timeout: 60 * 1000, env: actionEnv() })
+    : spawnSync('/bin/bash', ['-lc', `${cmd} ${JSON.stringify(text)}`], { encoding: 'utf8', timeout: 60 * 1000, env: actionEnv() });
   if (r.status === 0) logLine(cfg, `notified: ${text}`);
   else logLine(cfg, `notify FAILED (${r.status ?? r.error?.message}): ${text}`);
 }
